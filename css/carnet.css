@@ -118,3 +118,11 @@ details.card[open] summary { margin-bottom: 8px; }
 
 .retirer { width: 36px; height: 36px; border: 1px solid var(--ligne); border-radius: 50%; background: transparent; color: var(--graphite, #8A8279); font-size: 20px; line-height: 1; cursor: pointer; }
 .retirer:active { color: var(--sanguine, #B5573A); border-color: var(--sanguine, #B5573A); }
+
+/* Cartes de repas : bien détachées les unes des autres sur l'écran Jour. */
+.card.repas { background: #1D1A17; border: 1px solid var(--bord); border-left: 4px solid var(--graphite); margin-top: 18px; box-shadow: 0 2px 10px rgba(0,0,0,.45); }
+.card.repas.rempli { border-left-color: var(--bistre); }
+.card.repas .repas-tete { padding-bottom: 8px; margin-bottom: 2px; border-bottom: 1px solid var(--bord); }
+.card.repas .repas-tete h3 { color: var(--bistre); font-size: 21px; }
+.card.repas.vide .repas-tete h3 { color: var(--velin); }
+.card.repas .items li:first-child { border-top: none; }

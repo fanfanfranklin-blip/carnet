@@ -249,7 +249,7 @@ function renderJour() {
     const favs = m.id === 'extra' ? favorites('extra', viewDate).slice(0, 4).map((f) =>
       `<button class="chip" data-action="quick-add" data-meal="extra" data-food="${f.id}">+ ${esc(f.unit ? '1 ' + f.unit.label : '')} ${esc(f.name)}</button>`).join('') : '';
     const note = m.id === 'soir' && q.soir.propose ? `<p class="small ecart">Midi ${q.soir.ecart > 0 ? '+' : ''}${fmt(q.soir.ecart)} kcal : soir proposé à ${fmt(q.soir.propose)} au lieu de ${fmt(q.soir.kcal)}.</p>` : '';
-    return `<section class="card">
+    return `<section class="card repas ${items.length ? 'rempli' : 'vide'}">
       <div class="repas-tete"><h3>${m.label}</h3><span class="num muted">${fmt(sum.kcal)}${quota} kcal · ${fmt(sum.p)} g P</span></div>
       ${note}<ul class="items">${items.map((it, i) => itemLine(it, m.id, i)).join('')}</ul>
       ${favs ? `<div class="actions">${favs}</div>` : ''}<div class="actions">${actions.join('')}</div></section>`;
