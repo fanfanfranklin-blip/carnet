@@ -78,6 +78,9 @@ test('Lissage repas libre : 1 000 kcal sur 6 jours = 170 kcal/jour', () => {
   const s = smoothCheatMeal(1000, 6); eq(s.perDay, 170); eq(s.uncovered, 0);
 });
 test('Lissage plafonné à 200 kcal/jour', () => eq(smoothCheatMeal(2000, 6).perDay, 200));
+test('Lissage avant + après : 1 200 kcal sur 3 + 3 jours = 200 kcal/jour', () => {
+  const s = smoothCheatMeal(1200, 3, 200, 3); eq(s.perDay, 200); eq(s.uncovered, 0);
+});
 
 test('Idées : tous les aliments existent dans la base', () => {
   const missing = IDEAS.flatMap((i) => [...i.foods, ...i.fixed.map((x) => x.foodId)]).filter((id) => !foods[id]);

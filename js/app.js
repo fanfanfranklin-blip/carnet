@@ -65,7 +65,7 @@ function smoothingOn(date) {
   let minus = 0;
   for (const c of S.cheats) {
     const d = ord(c.date) - ord(date);
-    if (d >= 1 && d <= c.days) minus += c.perDay;
+    if ((d >= 1 && d <= c.days) || (d <= -1 && -d <= (c.after || 0))) minus += c.perDay;
   }
   return minus;
 }
@@ -575,15 +575,22 @@ function renderBilan() {
       <p><b>Je propose ${a.prop.change > 0 ? '+' : ''}${fmt(a.prop.change)} kcal par jour</b> sur ta cible. Rien ne change sans ton accord.</p>
       <div class="actions"><button class="btn-primaire" data-action="adj" data-ok="1" data-change="${a.prop.change}">Accepter</button><button data-action="adj" data-ok="0" data-change="${a.prop.change}">Refuser</button></div></section>`
     : `<section class="card"><h3>Recalage de la cible</h3><p class="small muted">${a.est ? 'Ta cible colle à tes résultats : aucun ajustement proposé cette semaine.' : `Il faut 14 journées complètes et au moins 4 pesées sur 4 semaines. Pour l’instant : ${a.complete.length} journées, ${a.weights.length} pesées.`}${S.profile.ajustement ? ` Ajustement en cours : ${S.profile.ajustement > 0 ? '+' : ''}${fmt(S.profile.ajustement)} kcal.` : ''}</p></section>`}
-  <section class="card"><h3>Repas libre</h3><p class="legende">Un par semaine, prévu jusqu’à 7 jours avant. L’excédent est lissé sur les jours d’avant, jamais sur les protéines.</p>
+  <section class="card"><h3>Repas libre</h3><p class="legende">Un par semaine, prévu jusqu’à 7 jours avant. Par défaut, l’excédent est lissé sur les jours d’avant, jamais sur les protéines.</p>
     ${upcoming.map((c) => `<div class="row between" style="margin-top:8px"><span>${esc(dateLabel(c.date))} · ${c.meal} · ~${fmt(c.kcal)} kcal</span><button class="btn-lien" data-action="del-cheat" data-date="${c.date}">Annuler</button></div>
-      <p class="small muted">−${fmt(c.perDay)} kcal par jour sur ${c.days} jour${c.days > 1 ? 's' : ''} avant${c.uncovered ? ` · ${fmt(c.uncovered)} kcal non compensés` : ''}.</p>`).join('')}
+      <p class="small muted">−${fmt(c.perDay)} kcal par jour sur ${c.days} jour${c.days > 1 ? 's' : ''} avant${c.after ? ` et ${c.after} jour${c.after > 1 ? 's' : ''} après` : ''}${c.uncovered ? ` · ${fmt(c.uncovered)} kcal non compensés` : ''}.</p>`).join('')}
     <div class="grille3" style="margin-top:10px">
       <div><label for="ch-date">Jour</label><input type="date" id="ch-date" min="${St.addDays(end, 1)}" max="${St.addDays(end, 7)}" value="${St.addDays(end, 6)}"></div>
       <div><label for="ch-meal">Repas</label><select id="ch-meal"><option value="soir">Soir</option><option value="midi">Midi</option></select></div>
       <div><label for="ch-kcal">kcal estimées</label><input id="ch-kcal" inputmode="numeric" value="1600"></div>
     </div>
+    <label class="row" style="margin-top:10px;gap:8px"><input type="checkbox" id="ch-apres" style="width:auto"> Étaler aussi après le repas</label>
+    <div class="grille2" id="ch-periode" style="margin-top:8px" hidden>
+      <div><label for="ch-avant">Jours avant</label><select id="ch-avant">${[1, 2, 3, 4, 5, 6].map((n) => `<option${n === 3 ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div><label for="ch-nb-apres">Jours après</label><select id="ch-nb-apres">${[1, 2, 3, 4, 5, 6].map((n) => `<option${n === 3 ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    </div>
     <button class="btn-plein" style="margin-top:10px" data-action="plan-cheat">Prévoir et lisser</button></section>`;
+  const cb = document.getElementById('ch-apres');
+  cb.addEventListener('change', () => { document.getElementById('ch-periode').hidden = !cb.checked; });
 }
 
 // ---------- Écran Réglages ----------
@@ -994,10 +1001,12 @@ const actions = {
     if (S.cheats.some((c) => Math.abs(ord(c.date) - ord(date)) < 7)) { toast('Un seul repas libre par semaine.'); return; }
     const normal = quotasFor(date)[meal].kcal;
     const extra = Math.max(0, Math.round(kcal - normal));
-    const days = Math.min(6, diff);
-    const s = E.smoothCheatMeal(extra, days);
-    S.cheats.push({ date, meal, kcal: Math.round(kcal), extra, perDay: s.perDay, days, uncovered: s.uncovered });
-    persist(); render(); toast(`Lissé : −${s.perDay} kcal par jour sur ${days} jours.`);
+    const both = document.getElementById('ch-apres').checked;
+    const days = Math.min(6, diff, both ? num(document.getElementById('ch-avant').value) : 6);
+    const after = both ? num(document.getElementById('ch-nb-apres').value) : 0;
+    const s = E.smoothCheatMeal(extra, days, 200, after);
+    S.cheats.push({ date, meal, kcal: Math.round(kcal), extra, perDay: s.perDay, days, after, uncovered: s.uncovered });
+    persist(); render(); toast(`Lissé : −${s.perDay} kcal par jour sur ${days} jour${days > 1 ? 's' : ''} avant${after ? ` et ${after} après` : ''}.`);
   },
   'ov-spread': (el) => {
     const day = St.getDay(S, viewDate);

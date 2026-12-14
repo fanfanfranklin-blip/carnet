@@ -151,10 +151,12 @@ export function proposeAdjustment(p, estimate, currentAvgTarget) {
   return { change, tdee: Math.round(estimate.tdee), kgPerWeek: estimate.kgPerWeek };
 }
 
-// Lissage d'un repas libre prévu : retire l'excédent sur les jours d'avant, plafonné.
-export function smoothCheatMeal(extraKcal, daysBefore, capPerDay = 200) {
-  const perDay = Math.min(capPerDay, Math.ceil(extraKcal / Math.max(1, daysBefore) / 10) * 10);
-  return { perDay, covered: perDay * daysBefore, uncovered: Math.max(0, extraKcal - perDay * daysBefore) };
+// Lissage d'un repas libre prévu : retire l'excédent sur les jours d'avant
+// (et, si demandé, sur les jours d'après), plafonné par jour.
+export function smoothCheatMeal(extraKcal, daysBefore, capPerDay = 200, daysAfter = 0) {
+  const n = Math.max(1, daysBefore + daysAfter);
+  const perDay = Math.min(capPerDay, Math.ceil(extraKcal / n / 10) * 10);
+  return { perDay, covered: perDay * n, uncovered: Math.max(0, extraKcal - perDay * n) };
 }
 
 // Dépassement constaté le soir : options de rattrapage sur les jours suivants.
