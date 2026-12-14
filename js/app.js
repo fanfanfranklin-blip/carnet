@@ -2,7 +2,7 @@
 import * as E from './engine.js';
 import { foodIndex, searchFoods, CATEGORIES } from './foods.js';
 import * as St from './store.js';
-import { IDEAS, starchEquivalence } from './ideas.js';
+import { IDEAS, IDEA_TAGS, CHEAT_IDEAS, starchEquivalence } from './ideas.js';
 import { canDetect, startScan, stopScan, lookupBarcode, readLabel, imageToBase64 } from './scan.js';
 const round5 = E.round5;
 
@@ -365,9 +365,11 @@ function ideaList() {
   return [...(S.recipes || []).map((x) => ({ ...x, mine: true })), ...IDEAS];
 }
 
+let ideaTag = '';
+
 function renderIdees() {
   const fridge = new Set(S.fridge || []);
-  const all = ideaList();
+  const all = ideaList().filter((i) => !ideaTag || (i.tags || []).includes(ideaTag));
   const ingredients = [...new Set(all.flatMap((i) => i.foods))].filter((id) => foods[id])
     .sort((a, b) => (CORE.indexOf(foods[a].cat) - CORE.indexOf(foods[b].cat)) || foods[a].name.localeCompare(foods[b].name));
   const ranked = all.map((i) => {
@@ -380,6 +382,7 @@ function renderIdees() {
     <p class="small muted">Coche ce qu’il y a dans le frigo et les placards : les idées faisables remontent en premier.</p>
     <div class="actions">${ingredients.map((id) => `<button class="chip ${fridge.has(id) ? 'on' : ''}" data-action="fridge" data-food="${id}">${esc(foods[id].name.split(' (')[0])}</button>`).join('')}</div>
     ${fridge.size ? '<button class="btn-lien small" data-action="fridge-clear">Tout décocher</button>' : ''}</details>
+  <div class="actions filtres">${[['', `Tout (${ideaList().length})`], ...IDEA_TAGS].map(([t, label]) => `<button class="chip ${ideaTag === t ? 'on' : ''}" data-action="idea-tag" data-tag="${t}">${label}</button>`).join('')}</div>
   ${ranked.map((i) => `<section class="card">
     <div class="repas-tete"><h3>${esc(i.name)}</h3>${i.mine ? '<span class="small muted">mon menu</span>' : ''}</div>
     ${i.steps ? `<p class="small muted">${esc(i.steps)}</p>` : ''}
@@ -588,7 +591,12 @@ function renderBilan() {
       <div><label for="ch-avant">Jours avant</label><select id="ch-avant">${[1, 2, 3, 4, 5, 6].map((n) => `<option${n === 3 ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
       <div><label for="ch-nb-apres">Jours après</label><select id="ch-nb-apres">${[1, 2, 3, 4, 5, 6].map((n) => `<option${n === 3 ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     </div>
-    <button class="btn-plein" style="margin-top:10px" data-action="plan-cheat">Prévoir et lisser</button></section>`;
+    <button class="btn-plein" style="margin-top:10px" data-action="plan-cheat">Prévoir et lisser</button>
+    <details style="margin-top:12px"><summary>Idées de repas libres malins</summary>
+      <p class="small muted">Le repas entier, boisson comprise quand elle est citée. Touche une idée pour reprendre son estimation.</p>
+      ${CHEAT_IDEAS.map((c, i) => `<div class="idee-libre"><div class="row between"><b>${esc(c.name)}</b><button class="chip" data-action="cheat-idea" data-i="${i}">~${fmt(c.kcal)} kcal</button></div>
+        <p class="small muted">${esc(c.tip)}${c.resto > c.kcal ? ` Version resto ou fast-food : ~${fmt(c.resto)} kcal.` : ''}</p></div>`).join('')}
+    </details></section>`;
   const cb = document.getElementById('ch-apres');
   cb.addEventListener('change', () => { document.getElementById('ch-periode').hidden = !cb.checked; });
 }
@@ -902,6 +910,7 @@ const actions = {
     S.fridge = [...f]; persist(); render();
   },
   'fridge-clear': () => { S.fridge = []; persist(); render(); },
+  'idea-tag': (el) => { ideaTag = el.dataset.tag; render(); window.scrollTo(0, 0); },
   'idea-compose': (el) => {
     const idea = ideaList().find((i) => i.id === el.dataset.id);
     composerState().items = withOil([...idea.foods.map((id) => ({ foodId: id, grams: 0 })), ...(idea.fixed || []).map((x) => ({ ...x, locked: true }))]);
@@ -1022,6 +1031,12 @@ const actions = {
   'ov-cancel': () => {
     S.reprises = (S.reprises || []).filter((x) => x.date !== viewDate);
     delete St.getDay(S, viewDate).overshoot; persist(); render();
+  },
+  'cheat-idea': (el) => {
+    const c = CHEAT_IDEAS[+el.dataset.i];
+    const input = document.getElementById('ch-kcal');
+    input.value = c.kcal; input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    toast(`${c.name} : ~${fmt(c.kcal)} kcal. Choisis le jour, puis Prévoir et lisser.`);
   },
   'del-cheat': (el) => { S.cheats = S.cheats.filter((c) => c.date !== el.dataset.date); persist(); render(); },
   'export': () => {

@@ -114,6 +114,11 @@ export const FOODS = [
   F('feves', 'Fèves (cuites)', 'feculent', 90, 7.5, 11, 0.4, 6),
   F('petits_pois', 'Petits pois (cuits)', 'feculent', 75, 5, 10, 0.4, 5.5),
   F('frites_four', 'Frites au four', 'feculent', 200, 3, 30, 7, 3),
+  F('nouilles_riz', 'Nouilles de riz (cuites)', 'feculent', 110, 1.8, 25, 0.2, 1, { state: 'cuit', ratio: 2.5 }),
+  F('pain_burger', 'Pain à burger', 'feculent', 270, 9, 48, 4.5, 2.5, { unit: { label: 'pain', grams: 75 } }),
+  F('pate_pizza', 'Pâte à pizza fine (crue)', 'feculent', 280, 7.5, 50, 5, 2.5),
+  F('saumon_fume', 'Saumon fumé', 'proteine', 180, 22, 0, 10, 0, { unit: { label: 'tranche', grams: 25 } }),
+  F('mozzarella_light', 'Mozzarella allégée', 'laitier', 160, 18, 1.5, 9, 0),
 
   // Ajouts : légumes
   F('chou_fleur', 'Chou-fleur (cuit)', 'legume', 25, 2, 2.5, 0.3, 2.4),

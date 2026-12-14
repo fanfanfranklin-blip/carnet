@@ -126,3 +126,6 @@ details.card[open] summary { margin-bottom: 8px; }
 .card.repas .repas-tete h3 { color: var(--bistre); font-size: 21px; }
 .card.repas.vide .repas-tete h3 { color: var(--velin); }
 .card.repas .items li:first-child { border-top: none; }
+.filtres { margin: 4px 0 6px; }
+.idee-libre { padding: 8px 0; border-top: 1px solid var(--bord); }
+.idee-libre p { margin: 4px 0 0; }
