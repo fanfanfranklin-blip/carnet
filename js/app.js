@@ -245,8 +245,15 @@ function renderJour() {
 
 // ---------- Écran Repas (constructeur) ----------
 
+// Huile d'olive ajoutée d'office à chaque repas composé, pour ne pas l'oublier.
+function withOil(items) {
+  const n = S.profile.huileRepas ?? 5;
+  if (!(n > 0) || items.some((i) => i.foodId === 'huile_olive')) return items;
+  return [...items, { foodId: 'huile_olive', grams: Math.round(n * S.profile.sprayGrams * 10) / 10, sprays: n, locked: true }];
+}
+
 function composerState() {
-  if (!S.draft || S.draft.date !== viewDate) S.draft = { date: viewDate, meal: S.draft?.meal || 'midi', items: [] };
+  if (!S.draft || S.draft.date !== viewDate) S.draft = { date: viewDate, meal: S.draft?.meal || 'midi', items: withOil([]) };
   return S.draft;
 }
 
@@ -305,7 +312,7 @@ function renderComposer() {
     ${quota.ecart ? `<p class="small ecart">Ajusté : midi ${quota.ecart > 0 ? '+' : ''}${fmt(quota.ecart)} kcal (quota de base ${fmt(quota.base)}).</p>` : ''}
     <p class="small muted">Choisis tes aliments : l’appli calcule les grammes. ■ verrouille une quantité ; modifier un poids la verrouille.</p></section>
   ${habit.length ? `<section class="card"><p class="legende">Tes repas habituels</p><div class="actions">${habit.map((h, i) => `<button class="chip" data-action="c-habit" data-i="${i}">${esc(h.label)}</button>`).join('')}</div></section>` : ''}
-  <section class="card">${lines || '<p class="muted">Aucun aliment. Ajoute une protéine, un féculent et un légume, ou pars d’une idée.</p>'}
+  <section class="card">${d.items.every((i) => i.foodId === 'huile_olive') ? '<p class="muted">Ajoute une protéine, un féculent et un légume, ou pars d’une idée. L’huile de cuisson est déjà comptée ; mets 0 si tu n’en utilises pas.</p>' : ''}${lines}
     <div class="actions"><button data-action="open-add" data-meal="${d.meal}" data-mode="composer">+ Aliment</button>
       ${d.items.length ? `<button data-action="c-assiette">Assiette du programme</button><button data-action="c-save-idea">Garder en idée</button><button data-action="c-clear">Vider</button>` : `<button data-action="r-tab" data-tab="idees">Voir les idées</button>`}</div></section>
   ${r ? `<section class="card"><div class="row between"><div><span class="total-c num">${fmt(tot.kcal)}</span> <span class="muted">/ ${fmt(quota.kcal)} kcal</span></div>
@@ -557,7 +564,9 @@ function renderReglages() {
     <p class="small muted" style="margin-top:10px">Cibles : <b class="num">${fmt(off.kcal)}</b> kcal jour de repos, <b class="num">${fmt(on.kcal)}</b> jour de séance · ${on.protein} g P · ${on.fat} g L · ${off.carbs}–${on.carbs} g G.</p>
     <p class="small muted">Métabolisme de base (Mifflin-St Jeor) : ${fmt(E.bmr(p))} kcal. Changer ces valeurs change tes cibles : c’est toi qui décides.</p></section>
   <section class="card"><h3>Huile en spray</h3><p class="legende">Étalonnage : pèse le flacon, fais 10 pulvérisations, repèse.</p>
-    <div class="row" style="margin-top:8px"><div class="grow"><label for="p-spray">Grammes par pulvérisation</label><input id="p-spray" inputmode="decimal" data-prof="sprayGrams" value="${p.sprayGrams}"></div></div></section>
+    <div class="grille2" style="margin-top:8px"><div><label for="p-spray">Grammes par pulvérisation</label><input id="p-spray" inputmode="decimal" data-prof="sprayGrams" value="${p.sprayGrams}"></div>
+      <div><label for="p-huile">Pulvérisations par repas composé</label><input id="p-huile" inputmode="numeric" data-prof0="huileRepas" value="${p.huileRepas ?? 5}"></div></div>
+    <p class="small muted">Ajoutées d’office au midi et au soir dans Composer (${fmt((p.huileRepas ?? 5) * p.sprayGrams, 1)} g, ${fmt((p.huileRepas ?? 5) * p.sprayGrams * 9)} kcal). 0 pour désactiver.</p></section>
   <section class="card"><h3>Repas types</h3>
     ${S.templates.map((t) => { const s = E.sumItems(t.items, foods); return `<div class="row between" style="padding:6px 0;border-top:1px solid var(--ligne)"><span>${esc(t.name)}</span><span class="num muted">${fmt(s.kcal)} kcal · ${fmt(s.p)} g P</span></div>`; }).join('')}
     <p class="small muted">Pour modifier un repas type : saisis le repas du jour, puis « En faire mon repas type ».</p></section>
@@ -852,7 +861,7 @@ const actions = {
   'fridge-clear': () => { S.fridge = []; persist(); render(); },
   'idea-compose': (el) => {
     const idea = ideaList().find((i) => i.id === el.dataset.id);
-    composerState().items = [...idea.foods.map((id) => ({ foodId: id, grams: 0 })), ...(idea.fixed || []).map((x) => ({ ...x, locked: true }))];
+    composerState().items = withOil([...idea.foods.map((id) => ({ foodId: id, grams: 0 })), ...(idea.fixed || []).map((x) => ({ ...x, locked: true }))]);
     S.repasTab = 'composer'; persist(); window.scrollTo(0, 0); render();
   },
   'idea-shop': (el) => {
@@ -900,10 +909,10 @@ const actions = {
   'c-meal': (el) => { const d = composerState(); d.meal = el.dataset.meal; persist(); render(); },
   'c-habit': (el) => {
     const h = habitualMeals(composerState().meal)[+el.dataset.i];
-    composerState().items = h.ids.map((id) => ({ foodId: id, grams: 0 }));
+    composerState().items = withOil(h.ids.map((id) => ({ foodId: id, grams: 0 })));
     persist(); render();
   },
-  'c-clear': () => { composerState().items = []; persist(); render(); },
+  'c-clear': () => { composerState().items = withOil([]); persist(); render(); },
   'lock': (el) => { const it = composerState().items[+el.dataset.idx]; it.locked = !it.locked; persist(); render(); },
   'c-eat': () => {
     const d = composerState();
@@ -911,7 +920,7 @@ const actions = {
     const items = d.items.filter((i) => i.grams > 0).map(({ foodId, grams, sprays }) => (sprays ? { foodId, grams, sprays } : { foodId, grams }));
     St.getDay(S, d.date).meals[d.meal] = items;
     const meal = d.meal;
-    S.draft = { date: d.date, meal: meal === 'midi' ? 'soir' : 'midi', items: [] };
+    S.draft = { date: d.date, meal: meal === 'midi' ? 'soir' : 'midi', items: withOil([]) };
     persist(); location.hash = '#jour'; toast(`${meal === 'midi' ? 'Midi' : 'Soir'} enregistré.`);
   },
   'save-weight': () => {
@@ -1004,6 +1013,11 @@ document.addEventListener('change', (e) => {
     persist(); if (el.type === 'checkbox') render(); return;
   }
   if (el.dataset.budget !== undefined) { const v = num(el.value); if (v > 0) { S.claudeBudget = v; persist(); } render(); return; }
+  if (el.dataset.prof0) {
+    const v = num(el.value);
+    if (v == null || v < 0 || v > 40) { toast('Valeur invalide.'); render(); return; }
+    S.profile[el.dataset.prof0] = Math.round(v); persist(); render(); return;
+  }
   if (el.dataset.prof) {
     const v = num(el.value);
     if (v == null || v <= 0) { toast('Valeur invalide.'); render(); return; }

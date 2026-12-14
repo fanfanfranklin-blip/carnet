@@ -13,6 +13,7 @@ export const DEFAULT_PROFILE = {
   midiShareOff: 0.5,
   ajustement: 0,          // ajustements validés dans les bilans
   sprayGrams: 0.6,
+  huileRepas: 5,          // pulvérisations ajoutées d'office à chaque repas composé
   tourDeTailleCible: null,
   phase: 'seche',
 };
