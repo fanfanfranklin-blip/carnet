@@ -156,3 +156,16 @@ export function smoothCheatMeal(extraKcal, daysBefore, capPerDay = 200) {
   const perDay = Math.min(capPerDay, Math.ceil(extraKcal / Math.max(1, daysBefore) / 10) * 10);
   return { perDay, covered: perDay * daysBefore, uncovered: Math.max(0, extraKcal - perDay * daysBefore) };
 }
+
+// Dépassement constaté le soir : options de rattrapage sur les jours suivants.
+// Chaque jour ne perd jamais plus que le plafond ; au-delà, le reste n'est pas rattrapé.
+export const OVERSHOOT_MIN = 100;
+export function spreadOptions(extraKcal, maxDays = 3, capPerDay = 200) {
+  const out = [];
+  for (let n = 1; n <= maxDays; n++) {
+    const perDay = Math.ceil(extraKcal / n / 10) * 10;
+    out.push({ days: n, perDay: Math.min(perDay, capPerDay), ok: perDay <= capPerDay });
+  }
+  if (!out.some((o) => o.ok)) out[maxDays - 1].ok = true; // très gros écart : 3 jours au plafond
+  return out;
+}

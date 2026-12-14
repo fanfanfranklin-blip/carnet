@@ -1,4 +1,4 @@
-import { bmr, dailyTargets, mealQuotas, solveMeal, sumItems, estimateTdee, proposeAdjustment, movingAverage, smoothCheatMeal } from './engine.js';
+import { bmr, dailyTargets, mealQuotas, solveMeal, sumItems, estimateTdee, proposeAdjustment, movingAverage, smoothCheatMeal, spreadOptions } from './engine.js';
 import { foodIndex } from './foods.js';
 import { DEFAULT_PROFILE, DEFAULT_TEMPLATES, load } from './store.js';
 import { IDEAS } from './ideas.js';
@@ -103,6 +103,15 @@ test('Migration : le profil de départ v1 passe au recalage', () => {
   localStorage.removeItem('carnet.v1.test');
   eq(s1.profile.coefActivite, 1.35, 'migré'); eq(s1.profile.poids, 69.9, 'poids');
   eq(s2.profile.coefActivite, 1.5, 'profil modifié à la main conservé');
+});
+
+test('Dépassement de 300 kcal : 2 ou 3 jours proposés, pas 1 (plafond 200)', () => {
+  const o = spreadOptions(300);
+  eq(o[0].ok, false, '1 jour'); eq(o[1].perDay, 150, '2 jours'); eq(o[2].perDay, 100, '3 jours');
+});
+test('Très gros dépassement : 3 jours au plafond', () => {
+  const o = spreadOptions(1200).filter((x) => x.ok);
+  eq(o.length, 1); eq(o[0].days, 3); eq(o[0].perDay, 200);
 });
 
 const out = document.getElementById('out');

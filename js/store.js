@@ -49,6 +49,7 @@ const empty = () => ({
   days: {},          // 'AAAA-MM-JJ' -> { type, meals: {mealId: [items]}, steps, activeKcal, sleep, done }
   weights: [],       // { date, value, fat, muscle }
   waist: [],         // { date, value }
+  reprises: [],     // { date, extra, perDay, days } : dépassement rattrapé les jours suivants
   cheats: [],        // { date, kcal, note }
   adjustments: [],   // { date, change, accepted }
   lastBackup: null,

@@ -36,6 +36,28 @@ const shortDay = (date) => new Date(date + 'T12:00:00').toLocaleDateString('fr-F
 
 // ---------- Calculs de la journée ----------
 
+// Carte affichée quand la journée est close au-dessus de la cible.
+function overshootCard(day, rest) {
+  const r = (S.reprises || []).find((x) => x.date === viewDate);
+  if (r) {
+    const fin = r.days === 1 ? 'demain' : `les ${r.days} jours suivants`;
+    return `<section class="card note"><div class="row between"><span class="small">Dépassement de ${fmt(r.extra)} kcal rattrapé : −${fmt(r.perDay)} kcal ${fin}.</span>
+      <button class="btn-lien small" data-action="ov-cancel">Annuler</button></div></section>`;
+  }
+  const extra = -rest;
+  if (!day.done || extra < E.OVERSHOOT_MIN || day.overshoot === 'ignore' || cheatOn(viewDate)) {
+    return day.done && day.overshoot === 'ignore' && extra >= E.OVERSHOOT_MIN
+      ? `<section class="card"><div class="row between"><span class="small muted">Dépassement de ${fmt(extra)} kcal laissé tel quel.</span><button class="btn-lien small" data-action="ov-cancel">Changer</button></div></section>` : '';
+  }
+  const opts = E.spreadOptions(extra).filter((o) => o.ok);
+  const reste = (o) => o.perDay * o.days < extra ? ` (${fmt(extra - o.perDay * o.days)} kcal non rattrapées)` : '';
+  return `<section class="card alerte" id="depassement"><h3>Au-dessus de ta cible</h3>
+    <p>Tu as mangé <b>${fmt(extra)} kcal de plus</b> que ta cible aujourd’hui. Rien de grave : c’est la moyenne de la semaine qui compte.</p>
+    <p class="small muted">Tu peux le rattraper en mangeant un peu moins les jours suivants (au plus 200 kcal par jour, pris sur les glucides et les lipides, jamais sur les protéines), ou passer outre.</p>
+    <div class="actions">${opts.map((o) => `<button class="${o === opts[0] ? 'btn-primaire' : ''}" data-action="ov-spread" data-n="${o.days}">−${fmt(o.perDay)} kcal ${o.days === 1 ? 'demain' : `sur ${o.days} jours`}${reste(o)}</button>`).join('')}
+    <button class="btn-lien" data-action="ov-ignore">Passer outre</button></div></section>`;
+}
+
 const dayType = (date) => St.getDay(S, date).type || 'off';
 const cheatOn = (date) => S.cheats.find((c) => c.date === date);
 
@@ -48,10 +70,21 @@ function smoothingOn(date) {
   return minus;
 }
 
+// Rattrapage d'un dépassement : retiré sur les jours qui suivent.
+function reprisesOn(date) {
+  let minus = 0;
+  for (const r of S.reprises || []) {
+    const d = ord(date) - ord(r.date);
+    if (d >= 1 && d <= r.days) minus += r.perDay;
+  }
+  return minus;
+}
+
 function targetsFor(date, { withCheat = true } = {}) {
   const type = dayType(date);
   const t = E.dailyTargets(S.profile, type);
-  let minus = smoothingOn(date);
+  const fromCheat = smoothingOn(date), fromReprise = reprisesOn(date);
+  let minus = fromCheat + fromReprise;
   if (minus) {
     const floor = type === 'on' ? 1700 : 1500;
     minus = Math.min(minus, Math.max(0, t.kcal - floor));
@@ -59,6 +92,7 @@ function targetsFor(date, { withCheat = true } = {}) {
     t.fat -= Math.round((minus * 0.3) / 9);
     t.carbs -= Math.round((minus * 0.7) / 4);
     t.smoothing = minus;
+    t.smoothingWhy = fromCheat && fromReprise ? 'repas libre et rattrapage' : fromCheat ? 'lissage du repas libre' : 'rattrapage du dépassement';
   }
   const c = cheatOn(date);
   if (c && withCheat) {
@@ -229,7 +263,7 @@ function renderJour() {
     <div class="segment"><button class="${day.type === 'on' ? 'on' : ''}" data-action="set-type" data-type="on">Oui</button><button class="${day.type === 'off' ? 'on' : ''}" data-action="set-type" data-type="off">Non</button></div></section>
   <section class="card"><div class="jauge">${ring(tot.kcal, t.kcal)}
     <div><div class="grand num ${rest < 0 ? 'ecart' : ''}">${fmt(Math.abs(rest))}</div><div class="legende">${rest >= 0 ? 'kcal restantes' : 'kcal de trop'} sur ${fmt(t.kcal)}</div>
-    ${t.smoothing ? `<div class="small muted">−${fmt(t.smoothing)} kcal : lissage du repas libre</div>` : ''}</div></div>
+    ${t.smoothing ? `<div class="small muted">−${fmt(t.smoothing)} kcal : ${t.smoothingWhy}</div>` : ''}</div></div>
     ${macroBar('Protéines', tot.p, t.protein)}${macroBar('Glucides', tot.g, t.carbs)}${macroBar('Lipides', tot.l, t.fat)}${macroBar('Fibres', tot.f, 30, 'g', true)}
   </section>
   ${meals}
@@ -240,7 +274,8 @@ function renderJour() {
       <div class="champ"><label for="sleep">Sommeil (h)</label><input id="sleep" inputmode="decimal" data-bind="sleep" value="${day.sleep ?? ''}"></div>
     </div>
     <label class="row" style="margin-top:12px;font-size:14px;color:var(--velin)"><input type="checkbox" style="width:auto" data-bind="done" ${day.done ? 'checked' : ''}> Journée saisie en entier (sert au recalage)</label>
-  </section>`;
+  </section>
+  ${overshootCard(day, rest)}`;
 }
 
 // ---------- Écran Repas (constructeur) ----------
@@ -964,6 +999,21 @@ const actions = {
     S.cheats.push({ date, meal, kcal: Math.round(kcal), extra, perDay: s.perDay, days, uncovered: s.uncovered });
     persist(); render(); toast(`Lissé : −${s.perDay} kcal par jour sur ${days} jours.`);
   },
+  'ov-spread': (el) => {
+    const day = St.getDay(S, viewDate);
+    const extra = Math.round(dayTotals(viewDate).kcal - targetsFor(viewDate).kcal);
+    const o = E.spreadOptions(extra).find((x) => x.days === +el.dataset.n);
+    if (!o) return;
+    S.reprises = (S.reprises || []).filter((x) => x.date !== viewDate);
+    S.reprises.push({ date: viewDate, extra, perDay: o.perDay, days: o.days });
+    day.overshoot = 'spread';
+    persist(); render(); toast(`C’est noté : −${fmt(o.perDay)} kcal ${o.days === 1 ? 'demain' : `sur ${o.days} jours`}.`);
+  },
+  'ov-ignore': () => { St.getDay(S, viewDate).overshoot = 'ignore'; persist(); render(); },
+  'ov-cancel': () => {
+    S.reprises = (S.reprises || []).filter((x) => x.date !== viewDate);
+    delete St.getDay(S, viewDate).overshoot; persist(); render();
+  },
   'del-cheat': (el) => { S.cheats = S.cheats.filter((c) => c.date !== el.dataset.date); persist(); render(); },
   'export': () => {
     const blob = new Blob([St.exportJson(S)], { type: 'application/json' });
@@ -1012,7 +1062,9 @@ document.addEventListener('change', (e) => {
   if (el.dataset.bind) {
     const day = St.getDay(S, viewDate);
     day[el.dataset.bind] = el.type === 'checkbox' ? el.checked : num(el.value);
-    persist(); if (el.type === 'checkbox') render(); return;
+    persist();
+    if (el.type === 'checkbox') { render(); if (el.checked) document.getElementById('depassement')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    return;
   }
   if (el.dataset.budget !== undefined) { const v = num(el.value); if (v > 0) { S.claudeBudget = v; persist(); } render(); return; }
   if (el.dataset.prof0) {
