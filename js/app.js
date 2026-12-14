@@ -301,7 +301,8 @@ function renderComposer() {
     const extra = it.sprays ? ` · ${it.sprays} pulv. (1 = ${fmt(S.profile.sprayGrams, 2)} g)` : raw && f.ratio !== 1 ? ` · ≈ ${fmt(raw)} g cru` : '';
     return `<div class="ligne-c"><div><div>${esc(f.name)}</div><div class="small muted">${fmt(n.kcal)} kcal · ${fmt(n.p)} g P${extra}</div></div>
       <input inputmode="decimal" aria-label="Grammes" data-action="grams" data-idx="${i}" value="${fmt(it.grams)}">
-      <button class="cadenas ${it.locked ? 'on' : ''}" data-action="lock" data-idx="${i}" aria-label="${it.locked ? 'Déverrouiller' : 'Verrouiller'}">${it.locked ? '■' : '□'}</button></div>`;
+      <button class="cadenas ${it.locked ? 'on' : ''}" data-action="lock" data-idx="${i}" aria-label="${it.locked ? 'Déverrouiller' : 'Verrouiller'}">${it.locked ? '■' : '□'}</button>
+      <button class="retirer" data-action="c-remove" data-idx="${i}" aria-label="Retirer ${esc(f.name)}">×</button></div>`;
   }).join('');
   const delta = r ? Math.round(r.delta) : 0;
   const starches = Object.values(foods).filter((f) => f.cat === 'feculent').slice(0, 14);
@@ -913,6 +914,7 @@ const actions = {
     persist(); render();
   },
   'c-clear': () => { composerState().items = withOil([]); persist(); render(); },
+  'c-remove': (el) => { const d = composerState(); d.items.splice(+el.dataset.idx, 1); persist(); render(); },
   'lock': (el) => { const it = composerState().items[+el.dataset.idx]; it.locked = !it.locked; persist(); render(); },
   'c-eat': () => {
     const d = composerState();
