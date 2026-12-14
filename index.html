@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E0D0C">
+<title>Carnet anatomique</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/carnet.css">
+</head>
+<body>
+<main id="app"></main>
+<nav class="tabbar">
+  <a href="#jour" data-tab="jour"><span>Jour</span></a>
+  <a href="#composer" data-tab="composer"><span>Repas</span></a>
+  <a href="#corps" data-tab="corps"><span>Corps</span></a>
+  <a href="#bilan" data-tab="bilan"><span>Bilan</span></a>
+  <a href="#reglages" data-tab="reglages"><span>Réglages</span></a>
+</nav>
+<div id="sheet" class="sheet" hidden></div>
+<div id="toast" class="toast" hidden></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
