@@ -1,13 +1,15 @@
 // Stockage local (sur le téléphone uniquement) et valeurs de départ.
 
 export const DEFAULT_PROFILE = {
-  sexe: 'M', age: 41, taille: 174, poids: 71,
-  coefActivite: 1.5,      // technicien de maintenance, debout et en mouvement
+  sexe: 'M', age: 41, taille: 174, poids: 69.9,
+  // Recalé sur 6 mois de pesées Basic-Fit (juin à décembre 2026) : poids stable à 69,9 kg,
+  // donc maintenance réelle ≈ 2 150 kcal, plus bas que la formule avec 1,5 (perte de 30 kg en un an).
+  coefActivite: 1.35,
   deficit: 400,           // phase 1 : sèche
   sportKcal: 300,         // une séance de callisthénie
   partRendue: 0.5,        // 50 % des calories de sport rendues
-  proteinesParKg: 1.8,
-  lipidesParKg: 0.85,
+  proteinesParKg: 2.0,    // sèche chez un pratiquant déjà sec : protège le muscle
+  lipidesParKg: 0.8,      // plancher hormonal
   proteinesMinRepas: 35,
   midiShareOn: 0.53,      // part du reste pour le midi, jour de séance
   midiShareOff: 0.5,
@@ -33,8 +35,14 @@ export const DEFAULT_TEMPLATES = [
 
 const KEY = 'carnet.v1';
 
+export const PROFILE_VERSION = 2;
+
+// Profil de départ de la version 1, avant le recalage sur les pesées.
+const PROFILE_V1 = { poids: 71, coefActivite: 1.5, proteinesParKg: 1.8, lipidesParKg: 0.85 };
+
 const empty = () => ({
   version: 1,
+  profileVersion: PROFILE_VERSION,
   profile: { ...DEFAULT_PROFILE },
   templates: structuredClone(DEFAULT_TEMPLATES),
   customFoods: [],
@@ -58,7 +66,14 @@ export function load() {
     if (!raw) return empty();
     const data = JSON.parse(raw);
     const base = empty();
-    return { ...base, ...data, profile: { ...base.profile, ...data.profile } };
+    const state = { ...base, ...data, profile: { ...base.profile, ...data.profile } };
+    // Migration : si le profil est encore celui de départ, on applique le recalage.
+    if ((data.profileVersion || 1) < PROFILE_VERSION) {
+      const untouched = Object.entries(PROFILE_V1).every(([k, v]) => data.profile?.[k] === v);
+      if (untouched) for (const k of Object.keys(PROFILE_V1)) state.profile[k] = DEFAULT_PROFILE[k];
+      state.profileVersion = PROFILE_VERSION;
+    }
+    return state;
   } catch {
     return empty();
   }

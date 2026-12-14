@@ -53,7 +53,7 @@ function targetsFor(date, { withCheat = true } = {}) {
   const t = E.dailyTargets(S.profile, type);
   let minus = smoothingOn(date);
   if (minus) {
-    const floor = type === 'on' ? 1800 : 1500;
+    const floor = type === 'on' ? 1700 : 1500;
     minus = Math.min(minus, Math.max(0, t.kcal - floor));
     t.kcal -= minus;
     t.fat -= Math.round((minus * 0.3) / 9);

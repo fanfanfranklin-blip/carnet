@@ -1,6 +1,6 @@
 import { bmr, dailyTargets, mealQuotas, solveMeal, sumItems, estimateTdee, proposeAdjustment, movingAverage, smoothCheatMeal } from './engine.js';
 import { foodIndex } from './foods.js';
-import { DEFAULT_PROFILE, DEFAULT_TEMPLATES } from './store.js';
+import { DEFAULT_PROFILE, DEFAULT_TEMPLATES, load } from './store.js';
 import { IDEAS } from './ideas.js';
 
 const results = [];
@@ -14,13 +14,13 @@ function near(a, b, tol, msg = '') { if (Math.abs(a - b) > tol) throw new Error(
 const foods = foodIndex();
 const p = DEFAULT_PROFILE;
 
-test('Métabolisme de base du profil (Mifflin-St Jeor)', () => near(bmr(p), 1597.5, 0.01));
-test('Cible jour OFF = 2 000 kcal', () => eq(dailyTargets(p, 'off').kcal, 2000));
-test('Cible jour ON = 2 150 kcal', () => eq(dailyTargets(p, 'on').kcal, 2150));
-test('Protéines = 1,8 g/kg = 128 g', () => eq(dailyTargets(p, 'off').protein, 128));
-test('Lipides = 0,85 g/kg = 60 g', () => eq(dailyTargets(p, 'off').fat, 60));
+test('Métabolisme de base du profil (Mifflin-St Jeor)', () => near(bmr(p), 1586.5, 0.01));
+test('Cible jour OFF = 1 740 kcal', () => eq(dailyTargets(p, 'off').kcal, 1740));
+test('Cible jour ON = 1 890 kcal', () => eq(dailyTargets(p, 'on').kcal, 1890));
+test('Protéines = 2 g/kg = 140 g', () => eq(dailyTargets(p, 'off').protein, 140));
+test('Lipides = 0,8 g/kg = 56 g', () => eq(dailyTargets(p, 'off').fat, 56));
 test('Plancher 1 500 kcal respecté', () => eq(dailyTargets({ ...p, deficit: 2000 }, 'off').kcal, 1500));
-test('Ajustement validé appliqué', () => eq(dailyTargets({ ...p, ajustement: -100 }, 'off').kcal, 1900));
+test('Ajustement validé appliqué', () => eq(dailyTargets({ ...p, ajustement: -100 }, 'off').kcal, 1640));
 
 const tpl = (id) => DEFAULT_TEMPLATES.find((t) => t.id === id);
 test('Petit-déjeuner type ≈ 610 kcal et 45 g de protéines', () => {
@@ -30,10 +30,10 @@ test('Petit-déjeuner type ≈ 610 kcal et 45 g de protéines', () => {
 test('Goûter type ≈ 235 kcal', () => near(sumItems(tpl('gouter').items, foods).kcal, 235, 10));
 test('Pomme après séance ≈ 95 kcal', () => near(sumItems(tpl('pomme').items, foods).kcal, 95, 3));
 
-test('Quotas jour ON : midi ≈ 640, soir ≈ 570', () => {
+test('Quotas jour ON : midi ≈ 510, soir ≈ 450', () => {
   const fixed = sumItems([...tpl('pdj').items, ...tpl('pomme').items, ...tpl('gouter').items], foods);
   const q = mealQuotas(dailyTargets(p, 'on'), 'on', { kcal: fixed.kcal, p: fixed.p }, p);
-  near(q.midi.kcal, 640, 15, 'midi'); near(q.soir.kcal, 570, 15, 'soir');
+  near(q.midi.kcal, 510, 15, 'midi'); near(q.soir.kcal, 450, 15, 'soir');
   eq(q.midi.protein >= 35, true, 'protéines mini');
 });
 
@@ -68,7 +68,7 @@ test('Recalage : perte trop lente → proposition de baisse', () => {
     if (d % 3 === 0) weights.push({ date, value: 71 - d * 0.005 });
   }
   const est = estimateTdee(intakes, weights);
-  const prop = proposeAdjustment(p, est, 2060);
+  const prop = proposeAdjustment(p, est, 1800);
   eq(prop !== null, true, 'proposition'); eq(prop.change < 0, true, 'baisse'); eq(prop.change >= -150, true, 'plafond');
 });
 
@@ -89,6 +89,20 @@ test('Idées : chaque idée tombe sur le quota du midi', () => {
     const r = solveMeal(items, { kcal: 600, protein: 35 }, foods);
     near(r.totals.kcal, 600, 40, i.name);
   }
+});
+
+test('Migration : le profil de départ v1 passe au recalage', () => {
+  localStorage.setItem('carnet.v1.test', '1');
+  const old = { version: 1, profile: { ...DEFAULT_PROFILE, poids: 71, coefActivite: 1.5, proteinesParKg: 1.8, lipidesParKg: 0.85 } };
+  const key = 'carnet.v1', backup = localStorage.getItem(key);
+  localStorage.setItem(key, JSON.stringify(old));
+  const s1 = load();
+  localStorage.setItem(key, JSON.stringify({ ...old, profile: { ...old.profile, poids: 80 } }));
+  const s2 = load();
+  backup == null ? localStorage.removeItem(key) : localStorage.setItem(key, backup);
+  localStorage.removeItem('carnet.v1.test');
+  eq(s1.profile.coefActivite, 1.35, 'migré'); eq(s1.profile.poids, 69.9, 'poids');
+  eq(s2.profile.coefActivite, 1.5, 'profil modifié à la main conservé');
 });
 
 const out = document.getElementById('out');
