@@ -129,11 +129,20 @@ function quotasFor(date) {
   const q = E.mealQuotas(t, dayType(date), fixedFor(date), S.profile);
   const c = cheatOn(date);
   if (c) q[c.meal] = { kcal: c.kcal, protein: q[c.meal].protein, cheat: true };
-  // Écart du midi : proposition de quota ajusté pour le soir.
-  const midi = St.getDay(S, date).meals.midi;
-  if (midi && midi.length && !c) {
-    const ecart = Math.round(E.sumItems(midi, foods).kcal - q.midi.kcal);
-    if (Math.abs(ecart) >= 30) q.soir = { ...q.soir, propose: Math.max(250, q.soir.kcal - ecart), ecart };
+  // Calage sur ce qui est déjà noté : si le midi ou le soir est rempli (et pas l'autre),
+  // l'autre repas reprend ce qui reste de la journée, extras compris.
+  const day = St.getDay(S, date);
+  const filled = (id) => (day.meals[id] || []).length > 0;
+  const extras = filled('extra') ? E.sumItems(day.meals.extra, foods).kcal : 0;
+  for (const [done, other] of [['midi', 'soir'], ['soir', 'midi']]) {
+    if (!filled(done) || filled(other)) continue;
+    const s = E.sumItems(day.meals[done], foods);
+    const ecart = Math.round(s.kcal - q[done].kcal + extras);
+    const manqueP = Math.max(0, Math.round(q[done].protein - s.p));
+    if (Math.abs(ecart) >= 30 || manqueP >= 5) {
+      q[other] = { ...q[other], propose: Math.max(250, q[other].kcal - ecart), ecart, from: done,
+        protein: q[other].protein + Math.min(10, manqueP) };
+    }
   }
   return q;
 }
@@ -248,7 +257,8 @@ function renderJour() {
     if (!m.composable && m.id !== 'extra' && items.length && !same) actions.push(`<button class="btn-lien small" data-action="save-template" data-meal="${m.id}">En faire mon repas type</button>`);
     const favs = m.id === 'extra' ? favorites('extra', viewDate).slice(0, 4).map((f) =>
       `<button class="chip" data-action="quick-add" data-meal="extra" data-food="${f.id}">+ ${esc(f.unit ? '1 ' + f.unit.label : '')} ${esc(f.name)}</button>`).join('') : '';
-    const note = m.id === 'soir' && q.soir.propose ? `<p class="small ecart">Midi ${q.soir.ecart > 0 ? '+' : ''}${fmt(q.soir.ecart)} kcal : soir proposé à ${fmt(q.soir.propose)} au lieu de ${fmt(q.soir.kcal)}.</p>` : '';
+    const qn = m.composable ? q[m.id] : null;
+    const note = qn?.propose && !items.length ? `<p class="small ecart">${qn.from === 'midi' ? 'Midi' : 'Soir'} déjà noté (${qn.ecart > 0 ? '+' : ''}${fmt(qn.ecart)} kcal) : ${m.label.toLowerCase()} calé sur ${fmt(qn.propose)} kcal au lieu de ${fmt(qn.kcal)}, pour rester dans ta journée.</p>` : '';
     return `<section class="card repas ${items.length ? 'rempli' : 'vide'}">
       <div class="repas-tete"><h3>${m.label}</h3><span class="num muted">${fmt(sum.kcal)}${quota} kcal · ${fmt(sum.p)} g P</span></div>
       ${note}<ul class="items">${items.map((it, i) => itemLine(it, m.id, i)).join('')}</ul>
@@ -294,7 +304,7 @@ function composerState() {
 
 function composerQuota(d) {
   const q = quotasFor(d.date)[d.meal];
-  return { kcal: q.propose ?? q.kcal, protein: q.protein, base: q.kcal, ecart: q.ecart, cheat: q.cheat };
+  return { kcal: q.propose ?? q.kcal, protein: q.protein, base: q.kcal, ecart: q.ecart, from: q.from, cheat: q.cheat };
 }
 
 function solveDraft() {
@@ -345,7 +355,7 @@ function renderComposer() {
   <section class="card note"><div class="row between"><div class="segment"><button class="${d.meal === 'midi' ? 'on' : ''}" data-action="c-meal" data-meal="midi">Midi</button><button class="${d.meal === 'soir' ? 'on' : ''}" data-action="c-meal" data-meal="soir">Soir</button></div>
     <span class="num">${fmt(quota.kcal)} kcal · ≥ ${fmt(quota.protein)} g P</span></div>
     ${quota.cheat ? '<p class="small">Repas libre prévu : quota élargi.</p>' : ''}
-    ${quota.ecart ? `<p class="small ecart">Ajusté : midi ${quota.ecart > 0 ? '+' : ''}${fmt(quota.ecart)} kcal (quota de base ${fmt(quota.base)}).</p>` : ''}
+    ${quota.ecart ? `<p class="small ecart">Calé sur ta journée : ${quota.from === 'midi' ? 'midi' : 'soir'} déjà noté ${quota.ecart > 0 ? '+' : ''}${fmt(quota.ecart)} kcal (quota de base ${fmt(quota.base)}).</p>` : ''}
     <p class="small muted">Choisis tes aliments : l’appli calcule les grammes. ■ verrouille une quantité ; modifier un poids la verrouille.</p></section>
   ${habit.length ? `<section class="card"><p class="legende">Tes repas habituels</p><div class="actions">${habit.map((h, i) => `<button class="chip" data-action="c-habit" data-i="${i}">${esc(h.label)}</button>`).join('')}</div></section>` : ''}
   <section class="card">${d.items.every((i) => i.foodId === 'huile_olive') ? '<p class="muted">Ajoute une protéine, un féculent et un légume, ou pars d’une idée. L’huile de cuisson est déjà comptée ; mets 0 si tu n’en utilises pas.</p>' : ''}${lines}
