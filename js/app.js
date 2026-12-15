@@ -7,6 +7,7 @@ import { canDetect, startScan, stopScan, lookupBarcode, readLabel, imageToBase64
 const round5 = E.round5;
 
 let S = St.load();
+let storageSafe = null; // stockage protégé par le navigateur (true/false), inconnu au départ
 if (!S.startDate) S.startDate = St.today();
 let foods = foodIndex(S.customFoods);
 let viewDate = St.today();
@@ -196,7 +197,7 @@ function reminders() {
   if (now.getDay() === 1 && !S.waist.some((w) => w.date === viewDate)) out.push(['Lundi', 'tour de taille à jeun, au nombril, ventre relâché.']);
   if (h >= 21.5 && day.steps == null) out.push(['Ce soir', 'saisis tes pas, calories actives et sommeil (en bas de page).']);
   if (!S.waist.length) out.push(['Départ', 'mesure ton tour de taille pour fixer l’objectif de la sèche.']);
-  if (!S.lastBackup || ord(St.today()) - ord(S.lastBackup) > 7) out.push(['Sauvegarde', 'exporte tes données (Réglages) : elles ne sont que sur ce téléphone.']);
+  if (!S.lastBackup || ord(St.today()) - ord(S.lastBackup) > 7) out.push(['Sauvegarde', S.lastBackup ? `la dernière date du ${dateLabel(S.lastBackup)}. Envoie une copie sur ton Drive ou par mail.` : 'tes données ne sont que sur ce téléphone. Envoie une copie sur ton Drive ou par mail.', '<button class="btn-lien" data-action="export">Sauvegarder maintenant</button>']);
   const c = S.cheats.find((x) => ord(x.date) - ord(viewDate) === 1);
   if (c) out.push(['Demain', `repas libre prévu (${c.meal === 'midi' ? 'midi' : 'soir'}, ~${fmt(c.kcal)} kcal). Profite, pèse quand même.`]);
   return out;
@@ -268,7 +269,7 @@ function renderJour() {
   app.innerHTML = `
   <div class="head"><div><p class="legende">${t.cheat ? 'Jour de repas libre' : day.type === 'on' ? 'Jour de séance' : day.type === 'off' ? 'Jour de repos' : 'Type de jour à choisir'}</p><h1>${esc(dateLabel(viewDate))}</h1></div>
     <div class="daynav"><button data-action="day" data-d="-1" aria-label="Jour précédent">‹</button><button data-action="day" data-d="1" aria-label="Jour suivant">›</button></div></div>
-  ${rem.length ? `<div class="rappel"><ul>${rem.map(([b, txt]) => `<li><b>${esc(b)}</b> · ${esc(txt)}</li>`).join('')}</ul></div>` : ''}
+  ${rem.length ? `<div class="rappel"><ul>${rem.map(([b, txt, btn]) => `<li><b>${esc(b)}</b> · ${esc(txt)}${btn ? ` ${btn}` : ''}</li>`).join('')}</ul></div>` : ''}
   <section class="card row between${day.type ? '' : ' alerte'}"><span>Séance ce matin ?</span>
     <div class="segment"><button class="${day.type === 'on' ? 'on' : ''}" data-action="set-type" data-type="on">Oui</button><button class="${day.type === 'off' ? 'on' : ''}" data-action="set-type" data-type="off">Non</button></div></section>
   <section class="card"><div class="jauge">${ring(tot.kcal, t.kcal)}
@@ -656,8 +657,9 @@ function renderReglages() {
     ${S.templates.map((t) => { const s = E.sumItems(t.items, foods); return `<div class="row between" style="padding:6px 0;border-top:1px solid var(--ligne)"><span>${esc(t.name)}</span><span class="num muted">${fmt(s.kcal)} kcal · ${fmt(s.p)} g P</span></div>`; }).join('')}
     <p class="small muted">Pour modifier un repas type : saisis le repas du jour, puis « En faire mon repas type ».</p></section>
   ${(S.favHidden || []).length ? `<section class="card row between"><span class="small">${S.favHidden.length} favori${S.favHidden.length > 1 ? 's' : ''} masqué${S.favHidden.length > 1 ? 's' : ''}</span><button data-action="fav-reset">Rétablir</button></section>` : ''}
-  <section class="card"><h3>Sauvegarde</h3><p class="small muted">Tes données ne sont que sur ce téléphone. Dernière sauvegarde : ${S.lastBackup ? esc(dateLabel(S.lastBackup)) : 'jamais'}.</p>
-    <div class="actions"><button class="btn-primaire" data-action="export">Exporter</button><label class="btn" style="margin:0;color:var(--velin);font-size:15px">Importer<input type="file" accept="application/json" data-action="import" hidden></label></div></section>
+  <section class="card"><h3>Sauvegarde</h3><p class="small muted">Tes données ne sont que sur ce téléphone. Dernière sauvegarde : ${S.lastBackup ? esc(dateLabel(S.lastBackup)) : 'jamais'}. « Sauvegarder » ouvre le partage d’Android : choisis Drive ou Gmail.</p>
+    <p class="small ${storageSafe ? '' : 'muted'}">${storageSafe ? '✓ Stockage protégé : Android ne videra pas tes données pour faire de la place.' : storageSafe === false ? 'Stockage non protégé : Android pourrait vider les données si le téléphone manque de place. Ajoute Forge à l’écran d’accueil et utilise-la régulièrement, ou sauvegarde souvent.' : ''}</p>
+    <div class="actions"><button class="btn-primaire" data-action="export">Sauvegarder</button><label class="btn" style="margin:0;color:var(--velin);font-size:15px">Importer<input type="file" accept="application/json" data-action="import" hidden></label></div></section>
   <section class="card"><h3>Claude</h3><p class="legende">Lecture d’étiquettes. Modèle Opus 5.5, facturé à l’usage par Anthropic.</p>
     ${(() => { const m = claudeMonthCost(), b = S.claudeBudget || 10, list = claudeMonth(), last = (S.claudeUsage || []).at(-1);
       const by = {}; list.forEach((u) => { by[u.feature] = (by[u.feature] || 0) + u.cost; });
@@ -1082,12 +1084,22 @@ const actions = {
     toast(`${c.name} : ~${fmt(c.kcal)} kcal. Choisis le jour, puis Prévoir et lisser.`);
   },
   'del-cheat': (el) => { S.cheats = S.cheats.filter((c) => c.date !== el.dataset.date); persist(); render(); },
-  'export': () => {
-    const blob = new Blob([St.exportJson(S)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = `forge-sauvegarde-${St.today()}.json`;
-    a.click(); URL.revokeObjectURL(a.href);
+  'export': async () => {
+    const name = `forge-sauvegarde-${St.today()}.json`;
+    const json = St.exportJson(S);
+    const file = new File([json], name, { type: 'application/json' });
+    let done = false;
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Sauvegarde Forge' }); done = true; }
+      catch (e) { if (e.name === 'AbortError') { toast('Sauvegarde annulée.'); return; } }
+    }
+    if (!done) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(file); a.download = name;
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
     S.lastBackup = St.today(); persist(); render();
+    toast(done ? 'Sauvegarde envoyée.' : 'Sauvegarde téléchargée (dossier Téléchargements).');
   },
   'notif': async () => {
     if (!('Notification' in window)) { toast('Notifications non disponibles dans ce navigateur.'); return; }
@@ -1183,6 +1195,13 @@ function render() {
 window.addEventListener('hashchange', () => { window.scrollTo(0, 0); render(); });
 persist();
 render();
+
+if (navigator.storage && navigator.storage.persist) {
+  navigator.storage.persisted()
+    .then((ok) => ok || navigator.storage.persist())
+    .then((ok) => { storageSafe = ok; if (location.hash === '#reglages') render(); })
+    .catch(() => {});
+}
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
