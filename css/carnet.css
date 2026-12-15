@@ -1,6 +1,6 @@
-/* Carnet anatomique : encre, vélin, bistre, sanguine. */
+/* Forge : encre, vélin, cuivre (variable --bistre), sanguine. */
 :root {
-  --encre: #0E0D0C; --carnet: #151311; --velin: #E9E1D3; --bistre: #C9A27A;
+  --encre: #0E0D0C; --carnet: #151311; --velin: #E9E1D3; --bistre: #F08A45;
   --sanguine: #B5573A; --graphite: #8A8279; --ligne: #2A2622; --bord: #3A3530; --second: #B8AFA3;
   --serif: 'Cormorant Garamond', 'Garamond', 'Georgia', serif;
   --sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;

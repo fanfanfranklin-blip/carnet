@@ -1,4 +1,4 @@
-// Carnet anatomique : interface (écrans Jour, Repas, Corps, Bilan, Réglages).
+// Forge : interface (écrans Jour, Repas, Corps, Bilan, Réglages).
 import * as E from './engine.js';
 import { foodIndex, searchFoods, CATEGORIES } from './foods.js';
 import * as St from './store.js';
@@ -210,7 +210,7 @@ function ring(eaten, target) {
   const over = eaten > target;
   return `<svg width="112" height="112" viewBox="0 0 112 112" aria-hidden="true">
     <circle cx="56" cy="56" r="${r}" fill="none" stroke="#2A2622" stroke-width="8"/>
-    <circle cx="56" cy="56" r="${r}" fill="none" stroke="${over ? '#B5573A' : '#C9A27A'}" stroke-width="8" stroke-linecap="round"
+    <circle cx="56" cy="56" r="${r}" fill="none" stroke="${over ? '#B5573A' : '#F08A45'}" stroke-width="8" stroke-linecap="round"
       stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct)}" transform="rotate(-90 56 56)"/>
     <line x1="56" y1="6" x2="56" y2="16" stroke="#B5573A" stroke-width="1.5"/>
   </svg>`;
@@ -470,7 +470,7 @@ function lineChart(points, avg, { h = 150, unit = 'kg' } = {}) {
   return `<div class="graph"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Évolution en ${unit}">
     <line x1="${pad}" y1="${H - pad + 4}" x2="${W}" y2="${H - pad + 4}" stroke="#2A2622"/>
     ${points.map((p) => `<circle cx="${x(ord(p.date)).toFixed(1)}" cy="${y(p.value).toFixed(1)}" r="2.6" fill="#8A8279"/>`).join('')}
-    <path d="${path}" fill="none" stroke="#C9A27A" stroke-width="2"/>
+    <path d="${path}" fill="none" stroke="#F08A45" stroke-width="2"/>
     <text x="0" y="${y(max - 0.3) + 4}">${fmt(max - 0.3, 1)}</text><text x="0" y="${y(min + 0.3) + 4}">${fmt(min + 0.3, 1)}</text>
     <text x="${pad}" y="${H - 4}">${shortDay(points[0].date)} ${points[0].date.slice(8)}/${points[0].date.slice(5, 7)}</text>
     <text x="${W - 60}" y="${H - 4}">${points[points.length - 1].date.slice(8)}/${points[points.length - 1].date.slice(5, 7)}</text>
@@ -515,7 +515,7 @@ function weekBars(dates) {
     ${data.map((x, i) => {
       const cx = 5 + i * bw;
       const over = x.eaten > x.target + 50;
-      return `<rect x="${cx + 8}" y="${y(x.eaten)}" width="${bw - 16}" height="${H - pad - y(x.eaten)}" rx="3" fill="${over ? '#B5573A' : x.eaten ? '#C9A27A' : '#2A2622'}" opacity="${x.eaten ? 1 : 0.6}"/>
+      return `<rect x="${cx + 8}" y="${y(x.eaten)}" width="${bw - 16}" height="${H - pad - y(x.eaten)}" rx="3" fill="${over ? '#B5573A' : x.eaten ? '#F08A45' : '#2A2622'}" opacity="${x.eaten ? 1 : 0.6}"/>
         <line x1="${cx + 4}" x2="${cx + bw - 4}" y1="${y(x.target)}" y2="${y(x.target)}" stroke="#E9E1D3" stroke-width="1.5" stroke-dasharray="3 2"/>
         <text x="${cx + bw / 2}" y="${H - 5}" text-anchor="middle">${shortDay(x.d)}${x.type === 'on' ? ' ●' : ''}</text>`;
     }).join('')}
@@ -1052,7 +1052,7 @@ const actions = {
   'export': () => {
     const blob = new Blob([St.exportJson(S)], { type: 'application/json' });
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = `carnet-sauvegarde-${St.today()}.json`;
+    a.href = URL.createObjectURL(blob); a.download = `forge-sauvegarde-${St.today()}.json`;
     a.click(); URL.revokeObjectURL(a.href);
     S.lastBackup = St.today(); persist(); render();
   },
