@@ -74,10 +74,28 @@ label { display: block; font-size: 12.5px; color: var(--second); margin-bottom: 
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 
 /* Constructeur */
-.ligne-c { display: grid; grid-template-columns: 1fr 80px 40px 36px; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--ligne); }
-.ligne-c input { padding: 7px 8px; text-align: right; }
-.cadenas { border: none; padding: 4px; font-size: 16px; color: var(--graphite); }
-.cadenas.on { color: var(--bistre); }
+.ligne-c { padding: 10px 0; border-top: 1px solid var(--ligne); }
+.lc-nom { font-size: 15px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; color: var(--tag); border: 1px solid var(--tag); line-height: 1.5; }
+.lc-ctrl { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.stepper { display: flex; align-items: center; border: 1px solid var(--bord); border-radius: 10px; overflow: hidden; flex: none; }
+.stepper button { border: none; border-radius: 0; width: 40px; height: 40px; padding: 0; font-size: 20px; color: var(--bistre); }
+.stepper input { width: 58px; border: none; border-radius: 0; text-align: right; padding: 8px 2px; background: transparent; font-variant-numeric: tabular-nums; }
+.stepper .unite { color: var(--second); font-size: 13px; padding: 0 4px 0 3px; }
+.mode { font-size: 13px; padding: 8px 10px; color: var(--second); border-style: dashed; min-width: 78px; }
+.mode.on { color: var(--bistre); border-color: var(--bistre); border-style: solid; }
+.lc-ctrl .retirer { margin-left: auto; }
+.btn-ajout { margin-top: 12px; border: 1px dashed var(--bistre); color: var(--bistre); padding: 12px; font-weight: 600; }
+.actions.secondaires { justify-content: center; gap: 4px 14px; margin-top: 8px; }
+.actions.secondaires .btn-lien { font-size: 13.5px; }
+.resume-c .jauge-c { margin-top: 12px; font-size: 14px; }
+.barre-c { height: 8px; background: var(--ligne); border-radius: 4px; overflow: hidden; margin-top: 5px; }
+.barre-c i { display: block; height: 100%; background: var(--graphite); border-radius: 4px; }
+.barre-c i.ok { background: #8DB77A; }
+.barre-c i.manque { background: var(--bistre); }
+.barre-c i.trop { background: var(--sanguine); }
+.etat { font-size: 13px; font-weight: 600; }
+.etat.ok { color: #8DB77A; }
 .total-c { font-family: var(--serif); font-size: 34px; }
 .ecart { color: var(--sanguine); }
 

@@ -297,6 +297,12 @@ function withOil(items) {
   return [...items, { foodId: 'huile_olive', grams: Math.round(n * S.profile.sprayGrams * 10) / 10, sprays: n, locked: true }];
 }
 
+const CAT_TAG = {
+  proteine: ['Protéine', '#F08A45'], feculent: ['Féculent', '#D9B27C'], legume: ['Légume', '#8DB77A'],
+  gras: ['Gras', '#E0C35A'], laitier: ['Laitier', '#A9C4D9'], fruit: ['Fruit', '#D98AA0'], boisson: ['Boisson', '#8A8279'], autre: ['Autre', '#8A8279'],
+};
+const STEP = { proteine: 10, feculent: 10, legume: 25, laitier: 10, fruit: 10, gras: 5, boisson: 50, autre: 5 };
+
 function composerState() {
   if (!S.draft || S.draft.date !== viewDate) S.draft = { date: viewDate, meal: S.draft?.meal || 'midi', items: withOil([]) };
   return S.draft;
@@ -343,29 +349,47 @@ function renderComposer() {
     const f = foods[it.foodId];
     const n = E.nutrients(f, it.grams);
     const raw = E.rawGrams(f, it.grams);
-    const extra = it.sprays ? ` · ${it.sprays} pulv. (1 = ${fmt(S.profile.sprayGrams, 2)} g)` : raw && f.ratio !== 1 ? ` · ≈ ${fmt(raw)} g cru` : '';
-    return `<div class="ligne-c"><div><div>${esc(f.name)}</div><div class="small muted">${fmt(n.kcal)} kcal · ${fmt(n.p)} g P${extra}</div></div>
-      <input inputmode="decimal" aria-label="Grammes" data-action="grams" data-idx="${i}" value="${fmt(it.grams)}">
-      <button class="cadenas ${it.locked ? 'on' : ''}" data-action="lock" data-idx="${i}" aria-label="${it.locked ? 'Déverrouiller' : 'Verrouiller'}">${it.locked ? '■' : '□'}</button>
-      <button class="retirer" data-action="c-remove" data-idx="${i}" aria-label="Retirer ${esc(f.name)}">×</button></div>`;
+    const tag = CAT_TAG[f.cat] || CAT_TAG.autre;
+    const extra = raw && f.ratio !== 1 && !it.sprays ? ` · ≈ ${fmt(raw)} g cru` : '';
+    const unitHint = !it.sprays && f.unit && f.unit.grams >= 20 && it.grams ? ` · ${fmt(it.grams / f.unit.grams, 1)} ${esc(f.unit.label)}` : '';
+    const field = it.sprays != null
+      ? `<input inputmode="numeric" aria-label="Pulvérisations" data-action="sprays" data-idx="${i}" value="${fmt(it.sprays)}"><span class="unite">pulv.</span>`
+      : `<input inputmode="decimal" aria-label="Grammes" data-action="grams" data-idx="${i}" value="${fmt(it.grams)}"><span class="unite">g</span>`;
+    return `<div class="ligne-c ${it.locked ? 'fixe' : ''}">
+      <div class="lc-info"><div class="lc-nom">${esc(f.name.split(' (')[0])} <span class="tag" style="--tag:${tag[1]}">${tag[0]}</span></div>
+        <div class="small muted num">${fmt(n.kcal)} kcal · ${fmt(n.p)} g P${extra}${unitHint}</div></div>
+      <div class="lc-ctrl">
+        <div class="stepper"><button data-action="c-step" data-idx="${i}" data-dir="-1" aria-label="Moins">−</button>${field}<button data-action="c-step" data-idx="${i}" data-dir="1" aria-label="Plus">+</button></div>
+        <button class="mode ${it.locked ? 'on' : ''}" data-action="lock" data-idx="${i}" aria-label="${it.locked ? 'Quantité fixée, toucher pour la laisser calculer' : 'Quantité calculée, toucher pour la fixer'}">${it.locked ? '🔒 Fixé' : 'Auto'}</button>
+        <button class="retirer" data-action="c-remove" data-idx="${i}" aria-label="Retirer ${esc(f.name)}">×</button>
+      </div></div>`;
   }).join('');
   const delta = r ? Math.round(r.delta) : 0;
   const starches = Object.values(foods).filter((f) => f.cat === 'feculent').slice(0, 14);
+  const kOk = r && Math.abs(delta) <= 20, pOk = tot.p >= quota.protein - 2;
+  const barre = (val, max, etat) => `<div class="barre-c"><i class="${etat}" style="width:${Math.min(100, max ? (val / max) * 100 : 0)}%"></i></div>`;
+  const kEtat = !r ? '' : kOk ? 'ok' : delta > 0 ? 'trop' : 'manque';
+  const onlyOil = d.items.every((i) => i.foodId === 'huile_olive');
   app.innerHTML = `${repasTabs()}
-  <section class="card note"><div class="row between"><div class="segment"><button class="${d.meal === 'midi' ? 'on' : ''}" data-action="c-meal" data-meal="midi">Midi</button><button class="${d.meal === 'soir' ? 'on' : ''}" data-action="c-meal" data-meal="soir">Soir</button></div>
-    <span class="num">${fmt(quota.kcal)} kcal · ≥ ${fmt(quota.protein)} g P</span></div>
+  <section class="card resume-c">
+    <div class="row between"><div class="segment"><button class="${d.meal === 'midi' ? 'on' : ''}" data-action="c-meal" data-meal="midi">Midi</button><button class="${d.meal === 'soir' ? 'on' : ''}" data-action="c-meal" data-meal="soir">Soir</button></div>
+      ${r && !onlyOil ? `<span class="etat ${kOk && pOk ? 'ok' : 'ecart'}">${kOk && pOk ? '✓ Repas calé' : !kOk ? `${delta > 0 ? '+' : ''}${fmt(delta)} kcal` : 'Protéines courtes'}</span>` : ''}</div>
+    <div class="jauge-c"><div class="row between"><span>Calories</span><span class="num"><b>${fmt(tot.kcal)}</b> / ${fmt(quota.kcal)} kcal</span></div>${barre(tot.kcal, quota.kcal, kEtat)}</div>
+    <div class="jauge-c"><div class="row between"><span>Protéines</span><span class="num"><b>${fmt(tot.p)}</b> / ${fmt(quota.protein)} g</span></div>${barre(tot.p, quota.protein, !r ? '' : pOk ? 'ok' : 'manque')}</div>
+    <div class="small muted num" style="margin-top:6px">Glucides ${fmt(tot.g)} g · Lipides ${fmt(tot.l)} g</div>
     ${quota.cheat ? '<p class="small">Repas libre prévu : quota élargi.</p>' : ''}
     ${quota.ecart ? `<p class="small ecart">Calé sur ta journée : ${quota.from === 'midi' ? 'midi' : 'soir'} déjà noté ${quota.ecart > 0 ? '+' : ''}${fmt(quota.ecart)} kcal (quota de base ${fmt(quota.base)}).</p>` : ''}
-    <p class="small muted">Choisis tes aliments : l’appli calcule les grammes. ■ verrouille une quantité ; modifier un poids la verrouille.</p></section>
+    ${r && !kOk && !onlyOil ? `<p class="small ecart">${delta > 0 ? 'Trop' : 'Pas assez'} : passe un aliment en « Auto » ou ajoute un féculent.</p>` : ''}
+    ${r && !pOk && !onlyOil ? '<p class="small ecart">Ajoute ou augmente une protéine.</p>' : ''}
+  </section>
   ${habit.length ? `<section class="card"><p class="legende">Tes repas habituels</p><div class="actions">${habit.map((h, i) => `<button class="chip" data-action="c-habit" data-i="${i}">${esc(h.label)}</button>`).join('')}</div></section>` : ''}
-  <section class="card">${d.items.every((i) => i.foodId === 'huile_olive') ? '<p class="muted">Ajoute une protéine, un féculent et un légume, ou pars d’une idée. L’huile de cuisson est déjà comptée ; mets 0 si tu n’en utilises pas.</p>' : ''}${lines}
-    <div class="actions"><button data-action="open-add" data-meal="${d.meal}" data-mode="composer">+ Aliment</button>
-      ${d.items.length ? `<button data-action="c-assiette">Assiette du programme</button><button data-action="c-save-idea">Garder en idée</button><button data-action="c-clear">Vider</button>` : `<button data-action="r-tab" data-tab="idees">Voir les idées</button>`}</div></section>
-  ${r ? `<section class="card"><div class="row between"><div><span class="total-c num">${fmt(tot.kcal)}</span> <span class="muted">/ ${fmt(quota.kcal)} kcal</span></div>
-      <div class="small num muted">P ${fmt(tot.p)} · G ${fmt(tot.g)} · L ${fmt(tot.l)}</div></div>
-      ${Math.abs(delta) > 20 ? `<p class="small ecart">Écart de ${delta > 0 ? '+' : ''}${fmt(delta)} kcal : déverrouille un aliment ou ajoute un féculent.</p>` : ''}
-      ${tot.p < quota.protein - 2 ? `<p class="small ecart">Protéines sous ${fmt(quota.protein)} g : ajoute une source de protéines.</p>` : ''}
-      <button class="btn-primaire btn-plein" style="margin-top:12px" data-action="c-eat">J’ai mangé ça</button></section>` : ''}
+  <section class="card">
+    <p class="small muted" style="margin:0 0 4px">Ajoute tes aliments : l’appli calcule les quantités en « Auto ». « Fixé » garde la tienne.</p>
+    ${onlyOil ? '<p class="muted">Ajoute une protéine, un féculent et un légume, ou pars d’une idée. L’huile de cuisson est déjà comptée ; mets 0 si tu n’en utilises pas.</p>' : ''}${lines}
+    <button class="btn-ajout btn-plein" data-action="open-add" data-meal="${d.meal}" data-mode="composer">+ Ajouter un aliment</button>
+    <div class="actions secondaires">${d.items.length ? `<button class="btn-lien" data-action="c-assiette">Assiette du programme</button><button class="btn-lien" data-action="c-save-idea">Garder en idée</button><button class="btn-lien" data-action="c-clear">Vider</button>` : ''}<button class="btn-lien" data-action="r-tab" data-tab="idees">Voir les idées</button></div>
+    ${r && !onlyOil ? '<button class="btn-primaire btn-plein" style="margin-top:14px" data-action="c-eat">J’ai mangé ça</button>' : ''}
+  </section>
   <details class="card"><summary>Équivalences féculents du programme · ${equiv} kcal</summary>
     <p class="small muted">Assiette du programme : 150 g de viande ou poisson cru, 300 g de légumes, et l’une de ces portions de féculents.</p>
     <table class="liste">${starches.map((f) => `<tr><td>${esc(f.name)}</td><td class="num">${fmt(round5(equiv / f.k * 100))} g</td></tr>`).join('')}</table></details>`;
@@ -976,6 +1000,15 @@ const actions = {
   },
   'c-clear': () => { composerState().items = withOil([]); persist(); render(); },
   'c-remove': (el) => { const d = composerState(); d.items.splice(+el.dataset.idx, 1); persist(); render(); },
+  'c-step': (el) => {
+    const it = composerState().items[+el.dataset.idx]; const f = foods[it.foodId]; const dir = +el.dataset.dir;
+    if (it.sprays != null) { it.sprays = Math.max(0, it.sprays + dir); it.grams = it.sprays * S.profile.sprayGrams; }
+    else {
+      const step = f.unit && f.unit.grams >= 20 ? f.unit.grams : STEP[f.cat] || 10;
+      it.grams = Math.max(0, Math.round((it.grams + dir * step) / step) * step);
+    }
+    it.locked = true; persist(); render();
+  },
   'lock': (el) => { const it = composerState().items[+el.dataset.idx]; it.locked = !it.locked; persist(); render(); },
   'c-eat': () => {
     const d = composerState();
@@ -1110,6 +1143,13 @@ document.addEventListener('change', (e) => {
     const v = num(el.value);
     if (v == null || v <= 0) { toast('Valeur invalide.'); render(); return; }
     S.profile[el.dataset.prof] = v; persist(); render(); return;
+  }
+  if (el.dataset.action === 'sprays') {
+    const it = composerState().items[+el.dataset.idx];
+    const v = num(el.value);
+    if (v == null || v < 0) { render(); return; }
+    it.sprays = Math.round(v); it.grams = it.sprays * S.profile.sprayGrams; it.locked = true;
+    persist(); render(); return;
   }
   if (el.dataset.action === 'grams') {
     const it = composerState().items[+el.dataset.idx];
