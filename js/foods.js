@@ -117,8 +117,12 @@ export const FOODS = [
   F('nouilles_riz', 'Nouilles de riz (cuites)', 'feculent', 110, 1.8, 25, 0.2, 1, { state: 'cuit', ratio: 2.5 }),
   F('soba', 'Nouilles soba, sarrasin (cuites)', 'feculent', 99, 5, 21.5, 0.1, 1.5, { state: 'cuit', ratio: 2.4 }),
   F('udon', 'Nouilles udon (cuites)', 'feculent', 105, 2.6, 21.5, 0.4, 0.8, { state: 'cuit' }),
+  F('pain_hot_dog', 'Pain à hot-dog', 'feculent', 270, 8.5, 50, 4, 2.5, { unit: { label: 'pain', grams: 55 } }),
+  F('bagel', 'Bagel nature', 'feculent', 260, 10, 50, 1.5, 2.5, { unit: { label: 'bagel', grams: 90 } }),
+  F('pain_pita', 'Pain pita', 'feculent', 275, 9, 55, 1.2, 2.2, { unit: { label: 'pita', grams: 60 } }),
   F('pain_burger', 'Pain à burger', 'feculent', 270, 9, 48, 4.5, 2.5, { unit: { label: 'pain', grams: 75 } }),
   F('pate_pizza', 'Pâte à pizza fine (crue)', 'feculent', 280, 7.5, 50, 5, 2.5),
+  F('saucisse_volaille', 'Saucisse de volaille', 'proteine', 165, 15, 2, 11, 0, { unit: { label: 'saucisse', grams: 50 } }),
   F('saumon_fume', 'Saumon fumé', 'proteine', 180, 22, 0, 10, 0, { unit: { label: 'tranche', grams: 25 } }),
   F('mozzarella_light', 'Mozzarella allégée', 'laitier', 160, 18, 1.5, 9, 0),
 

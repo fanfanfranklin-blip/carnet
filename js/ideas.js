@@ -1,11 +1,11 @@
 // Idées de repas de départ. Les grammes des aliments de « foods » sont calculés
 // selon le quota du repas ; ceux de « fixed » (sauces, matières grasses) sont fixes.
 // L'huile en spray est ajoutée automatiquement par l'appli (Réglages).
-// tags : volaille | viande | poisson | vege | asie | monde | rapide
+// tags : volaille | viande | poisson | vege | street | asie | monde | rapide
 
 export const IDEA_TAGS = [
   ['volaille', 'Volaille'], ['viande', 'Viande'], ['poisson', 'Poisson'],
-  ['vege', 'Végé'], ['asie', 'Asie & Japon'], ['monde', 'Saveurs du monde'], ['rapide', 'Rapide'],
+  ['vege', 'Végé'], ['street', 'Street food revisitée'], ['asie', 'Asie & Japon'], ['monde', 'Saveurs du monde'], ['rapide', 'Rapide'],
 ];
 
 const I = (id, name, tags, foods, fixed, steps) => ({ id, name, tags, foods, fixed, steps });
@@ -21,7 +21,7 @@ export const IDEAS = [
     'Dinde en lanières saisie, légumes au wok, sauce soja, riz.'),
   I('i-dhal', 'Dhal de lentilles corail et poulet', ['volaille', 'monde'], ['poulet', 'lentilles_corail', 'epinards'], [fx('lait_coco', 40)],
     'Lentilles corail, curry, lait de coco ; poulet grillé à côté.'),
-  I('i-wrap', 'Wraps poulet crudités', ['volaille', 'rapide'], ['poulet', 'wrap', 'salade', 'tomate'], [fx('fromage_blanc0', 40)],
+  I('i-wrap', 'Wraps poulet crudités', ['volaille', 'rapide', 'street'], ['poulet', 'wrap', 'salade', 'tomate'], [fx('fromage_blanc0', 40)],
     'Sauce fromage blanc, ail et ciboulette ; poulet grillé en lanières.'),
   I('i-tikka', 'Poulet tikka, riz, chou-fleur rôti', ['volaille', 'monde'], ['poulet', 'riz', 'chou_fleur'], [fx('yaourt', 50)],
     'Poulet mariné yaourt, paprika, garam masala, cuit au four ; chou-fleur rôti au cumin.'),
@@ -29,7 +29,7 @@ export const IDEAS = [
     'Tout sur une plaque, moutarde et thym sur le poulet, 40 min à 200 °C.'),
   I('i-dinde-champi', 'Dinde sauce champignons, tagliatelles', ['volaille'], ['dinde', 'pates', 'champignons'], [fx('creme_legere', 20)],
     'Dinde saisie, champignons revenus, une cuillère de crème légère, persil.'),
-  I('i-fajitas', 'Fajitas de poulet', ['volaille', 'monde', 'rapide'], ['poulet', 'wrap', 'poivron', 'oignon'], [fx('fromage_blanc0', 40)],
+  I('i-fajitas', 'Fajitas de poulet', ['volaille', 'monde', 'rapide', 'street'], ['poulet', 'wrap', 'poivron', 'oignon'], [fx('fromage_blanc0', 40)],
     'Poulet, poivrons et oignons en lanières, épices fajitas ; fromage blanc à la place de la crème.'),
   I('i-basquaise', 'Poulet basquaise, riz', ['volaille'], ['poulet', 'riz', 'poivron', 'tomate', 'oignon'], [],
     'Poulet doré, poivrons, tomates et oignons mijotés 25 min, piment d’Espelette.'),
@@ -63,13 +63,13 @@ export const IDEAS = [
     'Magret sans peau poêlé rosé, patate douce écrasée à la fourchette.'),
   I('i-porc-caramel', 'Porc façon caramel léger, riz', ['viande', 'monde', 'asie'], ['porc_filet', 'riz', 'haricots_verts'], [fx('sauce_soja', 15), fx('miel', 5)],
     'Porc en dés, miel et soja réduits, gingembre ; haricots verts sautés.'),
-  I('i-burger-maison', 'Burger maison léger', ['viande', 'rapide'], ['boeuf5', 'pain_burger', 'salade', 'tomate'], [fx('emmental', 10), fx('ketchup', 10)],
+  I('i-burger-maison', 'Burger maison léger', ['viande', 'rapide', 'street'], ['boeuf5', 'pain_burger', 'salade', 'tomate'], [fx('emmental', 10), fx('ketchup', 10)],
     'Steak haché 5 % maison, pain grillé, salade, tomate, oignon ; une salade à la place des frites.'),
   I('i-lentilles', 'Salade de lentilles, œuf et jambon', ['viande', 'rapide'], ['lentilles', 'oeuf', 'jambon', 'tomate'], [fx('moutarde', 5)],
     'Lentilles tièdes, œuf dur, dés de jambon, échalote, vinaigrette moutarde.'),
-  I('i-croque', 'Croque-monsieur léger, salade', ['viande', 'rapide'], ['jambon', 'pain_complet', 'salade'], [fx('emmental', 20)],
+  I('i-croque', 'Croque-monsieur léger, salade', ['viande', 'rapide', 'street'], ['jambon', 'pain_complet', 'salade'], [fx('emmental', 20)],
     'Pain complet, jambon, emmental, 10 min au four ; grosse salade à côté.'),
-  I('i-pizza-maison', 'Pizza maison fine au jambon', ['viande', 'rapide', 'monde'], ['jambon', 'pate_pizza', 'coulis_tomate', 'champignons'], [fx('mozzarella_light', 40)],
+  I('i-pizza-maison', 'Pizza maison fine au jambon', ['viande', 'rapide', 'monde', 'street'], ['jambon', 'pate_pizza', 'coulis_tomate', 'champignons'], [fx('mozzarella_light', 40)],
     'Pâte fine, coulis, jambon, champignons, mozzarella allégée, origan, 12 min à 250 °C.'),
 
   // Poisson
@@ -103,7 +103,7 @@ export const IDEAS = [
     'Pommes de terre tièdes, concombre, sauce fromage blanc à l’aneth.'),
   I('i-brandade', 'Brandade légère de cabillaud', ['poisson'], ['cabillaud', 'pdt', 'salade'], [fx('lait_ecreme', 50)],
     'Cabillaud poché émietté dans une purée au lait écrémé et à l’ail, gratiné 10 min.'),
-  I('i-wrap-thon', 'Wrap thon-maïs', ['poisson', 'rapide'], ['thon', 'wrap', 'salade', 'mais'], [fx('fromage_blanc0', 40)],
+  I('i-wrap-thon', 'Wrap thon-maïs', ['poisson', 'rapide', 'street'], ['thon', 'wrap', 'salade', 'mais'], [fx('fromage_blanc0', 40)],
     'Thon, maïs, salade, sauce fromage blanc citron ; roulé serré.'),
 
   // Végé
@@ -123,6 +123,24 @@ export const IDEAS = [
     'Tofu grillé, quinoa, pois chiches rôtis au paprika, betterave, sauce citron.'),
   I('i-polenta', 'Polenta, œufs, ratatouille', ['vege'], ['blanc_oeuf', 'oeuf', 'polenta', 'ratatouille'], [fx('parmesan', 6)],
     'Polenta crémeuse, ratatouille, œufs brouillés (entiers et blancs).'),
+
+  // Street food revisitée
+  I('i-hotdog', 'Hot-dog de volaille, oignons et chou croquant', ['viande', 'street', 'rapide'], ['pain_hot_dog', 'salade', 'oignon'], [fx('saucisse_volaille', 100), fx('ketchup', 10), fx('moutarde', 5), fx('skyr', 150)],
+    '2 saucisses de volaille dorées, oignons fondants, chou ou salade émincés, moutarde et ketchup ; un skyr en dessert pour les protéines.'),
+  I('i-kebab', 'Kebab maison au poulet', ['volaille', 'street'], ['poulet', 'pain_pita', 'salade', 'tomate', 'oignon'], [fx('yaourt', 50)],
+    'Poulet mariné cumin, paprika, ail, saisi en fines lanières ; pita chaude, crudités, sauce blanche yaourt-ail-citron.'),
+  I('i-quesadilla', 'Quesadilla poulet-poivrons', ['volaille', 'street', 'rapide'], ['poulet', 'wrap', 'poivron', 'oignon'], [fx('mozzarella_light', 30)],
+    'Poulet, poivrons et oignons épicés entre deux galettes avec un peu de mozzarella light, dorée à la poêle sans matière grasse.'),
+  I('i-burrito-bowl', 'Burrito bowl', ['volaille', 'street', 'monde'], ['poulet', 'riz', 'haricots_rouges', 'mais', 'tomate', 'salade'], [fx('fromage_blanc0', 30)],
+    'Tout le burrito sans la galette : riz au citron vert, poulet épicé, haricots rouges, maïs, salsa tomate, fromage blanc.'),
+  I('i-fish-chips', 'Fish & chips au four', ['poisson', 'street'], ['cabillaud', 'frites_four', 'petits_pois'], [fx('flocons_avoine', 15)],
+    'Cabillaud pané aux flocons d’avoine mixés, 15 min à 200 °C ; frites au four ; petits pois écrasés à la menthe.'),
+  I('i-bagel', 'Bagel saumon fumé', ['poisson', 'street', 'rapide'], ['saumon_fume', 'bagel', 'concombre', 'salade'], [fx('fromage_blanc0', 40)],
+    'Bagel toasté, fromage blanc ciboulette-citron à la place du cream cheese, saumon fumé, concombre, oignon rouge.'),
+  I('i-chicken-burger', 'Chicken burger croustillant au four', ['volaille', 'street'], ['poulet', 'pain_burger', 'salade', 'tomate'], [fx('flocons_avoine', 15), fx('fromage_blanc0', 20), fx('moutarde', 5)],
+    'Poulet aplati, pané aux flocons d’avoine et paprika, 20 min à 200 °C ; sauce fromage blanc-moutarde.'),
+  I('i-pizza-poulet', 'Pizza fine poulet-poivrons', ['volaille', 'street'], ['poulet', 'pate_pizza', 'poivron', 'champignons'], [fx('coulis_tomate', 80), fx('mozzarella_light', 40)],
+    'Pâte étalée très fine, coulis de tomate, poulet en dés, poivrons, champignons, mozzarella light, origan.'),
 
   // Japon
   I('i-oyakodon', 'Oyakodon (poulet et œuf sur riz)', ['volaille', 'asie'], ['poulet', 'riz', 'oignon', 'epinards'], [fx('oeuf', 50), fx('sauce_soja', 15), fx('miel', 5)],
@@ -153,7 +171,7 @@ export const IDEAS = [
     'Poulet mariné citron, ail et thym, poêlé ; courgettes en demi-lunes ; boulgour au bouillon.'),
   I('i-tajine', 'Tajine de poulet aux carottes, semoule', ['volaille', 'monde'], ['poulet', 'semoule', 'carottes', 'courgette', 'oignon'], [fx('miel', 5)],
     'Poulet, oignon, carottes et courgettes mijotés 30 min avec ras-el-hanout, cannelle et une touche de miel.'),
-  I('i-gyros', 'Gyros de poulet, tzatziki', ['volaille', 'monde', 'rapide'], ['poulet', 'wrap', 'concombre', 'tomate', 'oignon'], [fx('yaourt', 50)],
+  I('i-gyros', 'Gyros de poulet, tzatziki', ['volaille', 'monde', 'rapide', 'street'], ['poulet', 'wrap', 'concombre', 'tomate', 'oignon'], [fx('yaourt', 50)],
     'Poulet mariné origan, paprika, citron ; tzatziki yaourt-concombre-ail ; galette chaude.'),
   I('i-satay', 'Poulet satay, nouilles de riz', ['volaille', 'monde', 'asie'], ['poulet', 'nouilles_riz', 'legumes_poelee'], [fx('beurre_cacahuete', 10), fx('sauce_soja', 10)],
     'Sauce : beurre de cacahuète, soja, citron vert, un peu d’eau chaude. Poulet saisi, légumes au wok.'),
@@ -168,7 +186,7 @@ export const IDEAS = [
     'Bœuf haché, cumin, coriandre, oignon râpé, en boulettes allongées au four ; yaourt, menthe, citron.'),
   I('i-boeuf-thai', 'Salade de bœuf thaï', ['viande', 'monde', 'rapide', 'asie'], ['steak', 'nouilles_riz', 'concombre', 'carottes', 'salade'], [fx('sauce_soja', 10)],
     'Bœuf saisi saignant en lamelles ; sauce citron vert, soja, piment, menthe ; nouilles de riz froides.'),
-  I('i-tacos', 'Tacos de bœuf au maïs', ['viande', 'monde', 'rapide'], ['boeuf5', 'wrap', 'mais', 'tomate', 'salade'], [fx('fromage_blanc0', 30)],
+  I('i-tacos', 'Tacos de bœuf au maïs', ['viande', 'monde', 'rapide', 'street'], ['boeuf5', 'wrap', 'mais', 'tomate', 'salade'], [fx('fromage_blanc0', 30)],
     'Bœuf haché aux épices mexicaines, maïs, tomate, salade ; fromage blanc citronné en guise de crème.'),
   I('i-bibimbap', 'Bibimbap au bœuf', ['viande', 'monde', 'asie'], ['boeuf5', 'riz', 'epinards', 'carottes', 'champignons'], [fx('oeuf', 50), fx('sauce_soja', 10)],
     'Riz chaud, bœuf sauté au soja, légumes en petits tas, un œuf au plat dessus, piment coréen si tu aimes.'),
@@ -185,7 +203,7 @@ export const IDEAS = [
     'Crevettes sautées à l’ail, persil et piment ; courgettes en tagliatelles mêlées aux pâtes.'),
   I('i-saumon-papillote', 'Saumon en papillote, riz complet, poireaux', ['poisson'], ['saumon', 'riz_complet', 'poireau'], [],
     'Saumon sur lit de poireaux émincés, citron, aneth, 18 min à 200 °C en papillote.'),
-  I('i-fish-tacos', 'Tacos de cabillaud', ['poisson', 'monde', 'rapide'], ['cabillaud', 'wrap', 'salade', 'tomate', 'oignon'], [fx('yaourt', 40)],
+  I('i-fish-tacos', 'Tacos de cabillaud', ['poisson', 'monde', 'rapide', 'street'], ['cabillaud', 'wrap', 'salade', 'tomate', 'oignon'], [fx('yaourt', 40)],
     'Cabillaud poêlé au paprika et cumin ; salade croquante, oignon rouge, sauce yaourt-citron vert.'),
   I('i-surimi', 'Salade de pâtes au thon et surimi', ['poisson', 'rapide'], ['thon', 'pates', 'concombre', 'tomate', 'mais'], [fx('surimi', 60), fx('fromage_blanc0', 30)],
     'Salade froide à préparer la veille : sauce fromage blanc, moutarde, ciboulette.'),

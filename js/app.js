@@ -3,6 +3,7 @@ import * as E from './engine.js';
 import { foodIndex, searchFoods, CATEGORIES } from './foods.js';
 import * as St from './store.js';
 import { IDEAS, IDEA_TAGS, CHEAT_IDEAS, starchEquivalence } from './ideas.js';
+import { PHOTOS, photoSrc } from './photos.js';
 import * as Montre from './montre.js';
 import { canDetect, startScan, stopScan, lookupBarcode, readLabel, imageToBase64 } from './scan.js';
 const round5 = E.round5;
@@ -433,8 +434,10 @@ function renderIdees() {
     ${fridge.size ? '<button class="btn-lien small" data-action="fridge-clear">Tout décocher</button>' : ''}</details>
   <div class="actions filtres">${[['', `Tout (${ideaList().length})`], ...IDEA_TAGS].map(([t, label]) => `<button class="chip ${ideaTag === t ? 'on' : ''}" data-action="idea-tag" data-tag="${t}">${label}</button>`).join('')}</div>
   ${ranked.map((i) => `<section class="card">
+    <div class="idee-haut${photoSrc(i.id) ? ' avec-photo' : ''}"><div>
     <div class="repas-tete"><h3>${esc(i.name)}</h3>${i.mine ? '<span class="small muted">mon menu</span>' : ''}</div>
-    ${i.steps ? `<p class="small muted">${esc(i.steps)}</p>` : ''}
+    ${i.steps ? `<p class="small muted">${esc(i.steps)}</p>` : ''}</div>
+    ${photoSrc(i.id) ? `<img class="idee-photo" src="${photoSrc(i.id)}" alt="" loading="lazy" decoding="async" width="320" height="240">` : ''}</div>
     <p class="small">${i.foods.map((id) => `<span class="${fridge.size && !fridge.has(id) ? 'ecart' : ''}">${esc(foods[id]?.name.split(' (')[0] || id)}</span>`).join(' · ')}${i.fixed?.length ? ` · ${i.fixed.map((x) => esc(foods[x.foodId]?.name.split(' (')[0])).join(' · ')}` : ''}</p>
     ${fridge.size && i.missing.length ? `<p class="small ecart">Il te manque : ${i.missing.map((id) => esc(foods[id]?.name.split(' (')[0])).join(', ')}</p>` : ''}
     <div class="actions"><button class="btn-primaire" data-action="idea-compose" data-id="${i.id}">Composer</button>
@@ -686,6 +689,9 @@ function renderReglages() {
   <section class="card"><h3>Notifications</h3>
     <p class="small muted">État : ${'Notification' in window ? esc({ granted: 'autorisées', denied: 'refusées', default: 'pas encore demandées' }[Notification.permission]) : 'non disponibles ici'}. Les rappels (séance, pesée, tour de taille, saisie du soir) s’affichent en haut de l’écran Jour. Les notifications programmées à heure fixe arrivent avec l’installation sur le téléphone.</p>
     <button data-action="notif">Autoriser les notifications</button></section>
+  <details class="card"><summary>Crédits photos</summary>
+    <p class="small muted">Photos des idées repas trouvées via Openverse, sous licences Creative Commons ou domaine public, recadrées. Merci aux photographes.</p>
+    <ul class="credits">${IDEAS.filter((i) => PHOTOS[i.id]).map((i) => { const c = PHOTOS[i.id]; return `<li><b>${esc(i.name)}</b> : <a href="${esc(c.u)}" target="_blank" rel="noopener">${esc(c.t || 'photo')}</a>, ${esc(c.a)} · ${esc(c.l)}</li>`; }).join('')}</ul></details>
   <section class="card"><button class="btn-danger btn-plein" data-action="reset">Effacer toutes les données</button></section>`;
 }
 

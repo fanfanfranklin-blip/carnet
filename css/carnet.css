@@ -147,3 +147,10 @@ details.card[open] summary { margin-bottom: 8px; }
 .filtres { margin: 4px 0 6px; }
 .idee-libre { padding: 8px 0; border-top: 1px solid var(--bord); }
 .idee-libre p { margin: 4px 0 0; }
+
+/* Photos des idées */
+.idee-haut.avec-photo { display: grid; grid-template-columns: 1fr 104px; gap: 12px; align-items: start; }
+.idee-photo { width: 104px; height: 78px; object-fit: cover; border-radius: 10px; background: var(--bord); display: block; margin-top: 2px; }
+.credits { margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.45; color: var(--velin); }
+.credits li { margin-bottom: 4px; }
+.credits a { color: inherit; }
