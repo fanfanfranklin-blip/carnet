@@ -206,7 +206,7 @@ function reminders() {
   const now = new Date();
   const h = now.getHours() + now.getMinutes() / 60;
   const day = St.getDay(S, viewDate);
-  if (day.type === 'on' && h < 13 && !S.weights.some((w) => w.date === viewDate)) out.push(['Pesée', Montre.Health ? 'jour de séance : pèse-toi à la salle, elle arrivera via Health Connect (Corps → Importer).' : 'jour de séance : pèse-toi à la salle, puis saisis le résultat dans Corps.']);
+  if (day.type === 'on' && h < 13 && !S.weights.some((w) => w.date === viewDate)) out.push(['Pesée', 'jour de séance : pèse-toi à la salle, puis saisis le résultat dans Corps.']);
   if (now.getDay() === 1 && !S.waist.some((w) => w.date === viewDate)) out.push(['Lundi', 'tour de taille à jeun, au nombril, ventre relâché.']);
   if (h >= 21.5 && day.steps == null) out.push(['Ce soir', Montre.Health ? 'ouvre Garmin Connect pour synchroniser, puis « Remplir depuis la montre » (en bas de page).' : 'saisis tes pas, calories actives et sommeil (en bas de page).']);
   if (!S.waist.length) out.push(['Départ', 'mesure ton tour de taille pour fixer l’objectif de la sèche.']);
@@ -525,7 +525,6 @@ function renderCorps() {
   app.innerHTML = `
   <div class="head"><div><p class="legende">Pesée et mensurations</p><h1>Corps</h1></div></div>
   <section class="card"><h3>Pesée Basic-Fit</h3><p class="legende">Les jours de séance, juste avant 6 h.</p>
-    ${Montre.Health ? '<button class="btn-plein" style="margin-bottom:12px" data-action="pesees">⚖️ Importer mes pesées Basic-Fit</button>' : ''}
     <div class="grille2" style="margin-top:10px">
       <div><label for="w-date">Date</label><input type="date" id="w-date" value="${St.today()}"></div>
       <div><label for="w-kg">Poids (kg)</label><input id="w-kg" inputmode="decimal" placeholder="71,0"></div>
@@ -534,7 +533,7 @@ function renderCorps() {
       <div><label for="w-eau">Eau (%)</label><input id="w-eau" inputmode="decimal" placeholder="facultatif"></div>
     </div>
     <button class="btn-primaire btn-plein" style="margin-top:12px" data-action="save-weight">Enregistrer la pesée</button>
-    <p class="small muted">${Montre.Health ? 'Dans l’appli Android, tes pesées Basic-Fit arrivent aussi par Health Connect.' : 'Import par capture d’écran lue par Claude : prévu en version 3.'}</p></section>
+    <p class="small muted">Import par capture d’écran lue par Claude : prévu en version 3.</p></section>
   <section class="card"><h3>Poids</h3>${lineChart(recent, avg)}
     <table class="liste">${w.slice(-6).reverse().map((p) => `<tr><td>${esc(dateLabel(p.date))}</td><td class="num">${fmt(p.value, 1)} kg${p.fat ? ` · MG ${fmt(p.fat, 1)} %` : ''}${p.muscle ? ` · M ${fmt(p.muscle, 1)} %` : ''}</td><td><button class="x btn-lien" data-action="del-weight" data-date="${p.date}" aria-label="Supprimer">×</button></td></tr>`).join('')}</table></section>
   <section class="card"><h3>Tour de taille</h3><p class="legende">Le lundi, à jeun, au nombril, ventre relâché.</p>
@@ -1113,8 +1112,6 @@ const actions = {
       if (r.steps > 0) { day.steps = r.steps; got.push(`${fmt(r.steps)} pas`); }
       if (r.activeKcal > 0) { day.activeKcal = r.activeKcal; got.push(`${fmt(r.activeKcal)} kcal actives`); }
       if (r.sleep > 0) { day.sleep = r.sleep; got.push(`${String(r.sleep).replace('.', ',')} h de sommeil`); }
-      const n = mergeWeights(await Montre.readWeights().catch(() => []));
-      if (n) got.push(`${n} pesée${n > 1 ? 's' : ''}`);
       persist(); render();
       toast(got.length ? `Montre : ${got.join(', ')}.` : 'Rien trouvé pour ce jour : synchronise Garmin Connect, puis réessaie.');
     } catch (e) {
