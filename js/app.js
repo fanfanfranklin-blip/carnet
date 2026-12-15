@@ -3,6 +3,7 @@ import * as E from './engine.js';
 import { foodIndex, searchFoods, CATEGORIES } from './foods.js';
 import * as St from './store.js';
 import { IDEAS, IDEA_TAGS, CHEAT_IDEAS, starchEquivalence } from './ideas.js';
+import * as Montre from './montre.js';
 import { canDetect, startScan, stopScan, lookupBarcode, readLabel, imageToBase64 } from './scan.js';
 const round5 = E.round5;
 
@@ -195,7 +196,7 @@ function reminders() {
   const day = St.getDay(S, viewDate);
   if (day.type === 'on' && h < 13 && !S.weights.some((w) => w.date === viewDate)) out.push(['Pesée', 'jour de séance : pèse-toi à la salle, puis saisis le résultat dans Corps.']);
   if (now.getDay() === 1 && !S.waist.some((w) => w.date === viewDate)) out.push(['Lundi', 'tour de taille à jeun, au nombril, ventre relâché.']);
-  if (h >= 21.5 && day.steps == null) out.push(['Ce soir', 'saisis tes pas, calories actives et sommeil (en bas de page).']);
+  if (h >= 21.5 && day.steps == null) out.push(['Ce soir', Montre.Health ? 'ouvre Garmin Connect pour synchroniser, puis « Remplir depuis la montre » (en bas de page).' : 'saisis tes pas, calories actives et sommeil (en bas de page).']);
   if (!S.waist.length) out.push(['Départ', 'mesure ton tour de taille pour fixer l’objectif de la sèche.']);
   if (!S.lastBackup || ord(St.today()) - ord(S.lastBackup) > 7) out.push(['Sauvegarde', S.lastBackup ? `la dernière date du ${dateLabel(S.lastBackup)}. Envoie une copie sur ton Drive ou par mail.` : 'tes données ne sont que sur ce téléphone. Envoie une copie sur ton Drive ou par mail.', '<button class="btn-lien" data-action="export">Sauvegarder maintenant</button>']);
   const c = S.cheats.find((x) => ord(x.date) - ord(viewDate) === 1);
@@ -278,7 +279,8 @@ function renderJour() {
     ${macroBar('Protéines', tot.p, t.protein)}${macroBar('Glucides', tot.g, t.carbs)}${macroBar('Lipides', tot.l, t.fat)}${macroBar('Fibres', tot.f, 30, 'g', true)}
   </section>
   ${meals}
-  <section class="card"><h3>Ce soir</h3><p class="legende">Lu sur la montre, chaque soir.</p>
+  <section class="card"><h3>Ce soir</h3><p class="legende">${Montre.Health ? 'Lu sur ta Garmin via Health Connect.' : 'Lu sur la montre, chaque soir.'}</p>
+    ${Montre.Health ? '<button class="btn-plein" style="margin-bottom:12px" data-action="montre">⌚ Remplir depuis la montre</button>' : ''}
     <div class="grille3">
       <div class="champ"><label for="steps">Pas</label><input id="steps" inputmode="numeric" data-bind="steps" value="${day.steps ?? ''}"></div>
       <div class="champ"><label for="active">Cal. actives</label><input id="active" inputmode="numeric" data-bind="activeKcal" value="${day.activeKcal ?? ''}"></div>
@@ -1084,12 +1086,32 @@ const actions = {
     toast(`${c.name} : ~${fmt(c.kcal)} kcal. Choisis le jour, puis Prévoir et lisser.`);
   },
   'del-cheat': (el) => { S.cheats = S.cheats.filter((c) => c.date !== el.dataset.date); persist(); render(); },
+  'montre': async (el) => {
+    el.disabled = true; el.textContent = 'Lecture de la montre…';
+    try {
+      const r = await Montre.readDay(viewDate);
+      const day = St.getDay(S, viewDate);
+      const got = [];
+      if (r.steps > 0) { day.steps = r.steps; got.push(`${fmt(r.steps)} pas`); }
+      if (r.activeKcal > 0) { day.activeKcal = r.activeKcal; got.push(`${fmt(r.activeKcal)} kcal actives`); }
+      if (r.sleep > 0) { day.sleep = r.sleep; got.push(`${String(r.sleep).replace('.', ',')} h de sommeil`); }
+      persist(); render();
+      toast(got.length ? `Montre : ${got.join(', ')}.` : 'Rien trouvé pour ce jour : synchronise Garmin Connect, puis réessaie.');
+    } catch (e) {
+      render();
+      const m = String(e && e.message || e);
+      toast(m.includes('absent') ? 'Health Connect n’est pas disponible sur ce téléphone.'
+        : /denied|permission|authoriz/i.test(m) ? 'Accès refusé : autorise Forge dans Health Connect.' : `Lecture impossible : ${m}`);
+    }
+  },
   'export': async () => {
     const name = `forge-sauvegarde-${St.today()}.json`;
     const json = St.exportJson(S);
     const file = new File([json], name, { type: 'application/json' });
     let done = false;
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { done = await Montre.shareBackup(name, json); }
+    catch (e) { if (/cancel/i.test(String(e && e.message))) { toast('Sauvegarde annulée.'); return; } }
+    if (!done && navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file], title: 'Sauvegarde Forge' }); done = true; }
       catch (e) { if (e.name === 'AbortError') { toast('Sauvegarde annulée.'); return; } }
     }
