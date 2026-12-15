@@ -23,17 +23,20 @@ test('Plancher 1 500 kcal respecté', () => eq(dailyTargets({ ...p, deficit: 200
 test('Ajustement validé appliqué', () => eq(dailyTargets({ ...p, ajustement: -100 }, 'off').kcal, 1640));
 
 const tpl = (id) => DEFAULT_TEMPLATES.find((t) => t.id === id);
-test('Petit-déjeuner type ≈ 610 kcal et 45 g de protéines', () => {
+test('Petit-déjeuner type ≈ 565 kcal et 36 g de protéines', () => {
   const t = sumItems(tpl('pdj').items, foods);
-  near(t.kcal, 610, 15, 'kcal'); near(t.p, 45, 3, 'protéines');
+  near(t.kcal, 565, 10, 'kcal'); near(t.p, 36, 2, 'protéines');
 });
-test('Goûter type ≈ 235 kcal', () => near(sumItems(tpl('gouter').items, foods).kcal, 235, 10));
+test('Goûter type (HiPro + 1 œuf) ≈ 160 kcal et 21 g de protéines', () => {
+  const t = sumItems(tpl('gouter').items, foods);
+  near(t.kcal, 160, 5, 'kcal'); near(t.p, 21, 1, 'protéines');
+});
 test('Pomme après séance ≈ 95 kcal', () => near(sumItems(tpl('pomme').items, foods).kcal, 95, 3));
 
-test('Quotas jour ON : midi ≈ 510, soir ≈ 450', () => {
+test('Quotas jour ON : midi ≈ 570, soir ≈ 500', () => {
   const fixed = sumItems([...tpl('pdj').items, ...tpl('pomme').items, ...tpl('gouter').items], foods);
   const q = mealQuotas(dailyTargets(p, 'on'), 'on', { kcal: fixed.kcal, p: fixed.p }, p);
-  near(q.midi.kcal, 510, 15, 'midi'); near(q.soir.kcal, 450, 15, 'soir');
+  near(q.midi.kcal, 570, 15, 'midi'); near(q.soir.kcal, 500, 15, 'soir');
   eq(q.midi.protein >= 35, true, 'protéines mini');
 });
 
@@ -118,6 +121,19 @@ test('Très gros dépassement : 3 jours au plafond', () => {
 });
 
 const out = document.getElementById('out');
+test('Migration : petit-déj et goûter types remplacés', () => {
+  const key = 'carnet.v1', backup = localStorage.getItem(key);
+  const oldTpl = [{ id: 'pdj', name: 'Mon petit-déjeuner', meal: 'petitdej', items: [{ foodId: 'blanc_oeuf', grams: 33 }] },
+    { id: 'gouter', name: 'Mon goûter', meal: 'gouter', items: [{ foodId: 'oeuf', grams: 100 }] }];
+  localStorage.setItem(key, JSON.stringify({ version: 1, profileVersion: 2, profile: { ...DEFAULT_PROFILE }, templates: oldTpl }));
+  const s1 = load();
+  backup == null ? localStorage.removeItem(key) : localStorage.setItem(key, backup);
+  const pdj = s1.templates.find((t) => t.meal === 'petitdej'), go = s1.templates.find((t) => t.meal === 'gouter');
+  eq(pdj.items.some((i) => i.foodId === 'blanc_oeuf'), false, 'blanc retiré');
+  eq(go.items.find((i) => i.foodId === 'oeuf').grams, 50, '1 œuf');
+  eq(s1.templatesVersion, 2, 'version');
+});
+
 const ok = results.filter((r) => r.ok).length;
 out.innerHTML = `<h1>${ok} / ${results.length} tests réussis</h1>` + results.map((r) =>
   `<p class="${r.ok ? 'ok' : 'ko'}">${r.ok ? 'OK' : 'ÉCHEC'} — ${r.name}${r.msg ? ' : ' + r.msg : ''}</p>`).join('');

@@ -22,20 +22,22 @@ export const DEFAULT_PROFILE = {
 
 export const DEFAULT_TEMPLATES = [
   { id: 'pdj', name: 'Mon petit-déjeuner', meal: 'petitdej', items: [
-    { foodId: 'fromage_blanc0', grams: 200 }, { foodId: 'farine_avoine', grams: 30 },
+    { foodId: 'fromage_blanc0', grams: 150 }, { foodId: 'farine_avoine', grams: 30 },
     { foodId: 'chia', grams: 5 }, { foodId: 'banane', grams: 120 },
-    { foodId: 'oeuf', grams: 150 }, { foodId: 'blanc_oeuf', grams: 33 },
+    { foodId: 'oeuf', grams: 150 },
     { foodId: 'huile_olive', grams: 4.8, sprays: 8 },
   ] },
   { id: 'pomme', name: 'Pomme après séance', meal: 'apres_seance', items: [{ foodId: 'pomme', grams: 180 }] },
   { id: 'gouter', name: 'Mon goûter', meal: 'gouter', items: [
-    { foodId: 'oeuf', grams: 100 }, { foodId: 'hipro_banane', grams: 160 },
+    { foodId: 'hipro_banane', grams: 160 }, { foodId: 'oeuf', grams: 50 },
   ] },
 ];
 
 const KEY = 'carnet.v1';
 
 export const PROFILE_VERSION = 2;
+// v2 (15/12/2026) : moins de protéines au petit-déj et au goûter, à sa demande.
+export const TEMPLATES_VERSION = 2;
 
 // Profil de départ de la version 1, avant le recalage sur les pesées.
 const PROFILE_V1 = { poids: 71, coefActivite: 1.5, proteinesParKg: 1.8, lipidesParKg: 0.85 };
@@ -43,6 +45,7 @@ const PROFILE_V1 = { poids: 71, coefActivite: 1.5, proteinesParKg: 1.8, lipidesP
 const empty = () => ({
   version: 1,
   profileVersion: PROFILE_VERSION,
+  templatesVersion: TEMPLATES_VERSION,
   profile: { ...DEFAULT_PROFILE },
   templates: structuredClone(DEFAULT_TEMPLATES),
   customFoods: [],
@@ -73,6 +76,16 @@ export function load() {
       const untouched = Object.entries(PROFILE_V1).every(([k, v]) => data.profile?.[k] === v);
       if (untouched) for (const k of Object.keys(PROFILE_V1)) state.profile[k] = DEFAULT_PROFILE[k];
       state.profileVersion = PROFILE_VERSION;
+    }
+    // Migration : nouveaux petit-déj et goûter types, demandés explicitement.
+    if ((data.templatesVersion || 1) < TEMPLATES_VERSION) {
+      for (const id of ['pdj', 'gouter']) {
+        const def = DEFAULT_TEMPLATES.find((t) => t.id === id);
+        const i = (state.templates || []).findIndex((t) => t.meal === def.meal);
+        if (i >= 0) state.templates[i] = { ...state.templates[i], items: structuredClone(def.items) };
+        else state.templates.push(structuredClone(def));
+      }
+      state.templatesVersion = TEMPLATES_VERSION;
     }
     return state;
   } catch {
