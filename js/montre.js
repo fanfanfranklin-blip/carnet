@@ -8,6 +8,7 @@ export const Health = cap && cap.isNativePlatform && cap.isNativePlatform()
   : null;
 
 const TYPES = ['steps', 'calories', 'sleep'];
+const BALANCE = ['weight', 'bodyFat']; // demandé à part : les anciens APK n'ont pas cet accès
 const DORT = new Set(['asleep', 'light', 'deep', 'rem']);
 
 const at = (date, h) => { const d = new Date(`${date}T00:00:00`); d.setHours(h); return d.toISOString(); };
@@ -34,6 +35,32 @@ async function sleepHours(date) {
     }
   }
   return Math.round((min / 60) * 10) / 10;
+}
+
+const localDate = (isoStr) => {
+  const d = new Date(isoStr);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+// Dernière valeur de chaque jour sur les 30 derniers jours : { 'AAAA-MM-JJ': valeur }.
+async function lastPerDay(dataType) {
+  const now = new Date();
+  const r = await Health.readSamples({ dataType, startDate: new Date(now - 30 * 864e5).toISOString(), endDate: now.toISOString(), limit: 500, ascending: true });
+  const out = {};
+  for (const x of r.samples || []) if (x.value > 0) out[localDate(x.startDate)] = x.value;
+  return out;
+}
+
+// Pesées (Basic-Fit ou autre balance) des 30 derniers jours : [{ date, value, fat }].
+export async function readWeights() {
+  if (!Health) throw new Error('indisponible');
+  await Health.requestAuthorization({ read: BALANCE });
+  const [kg, fat] = await Promise.all([lastPerDay('weight').catch(() => ({})), lastPerDay('bodyFat').catch(() => ({}))]);
+  return Object.keys(kg).sort().map((date) => ({
+    date,
+    value: Math.round(kg[date] * 10) / 10,
+    fat: fat[date] ? Math.round(fat[date] * 10) / 10 : null,
+  })).filter((w) => w.value >= 30 && w.value <= 250);
 }
 
 // Renvoie { steps, activeKcal, sleep } pour la date (AAAA-MM-JJ). Les zéros valent « pas de donnée ».
