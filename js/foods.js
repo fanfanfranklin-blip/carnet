@@ -170,6 +170,10 @@ export const FOODS = [
   F('sucre', 'Sucre', 'autre', 400, 0, 100, 0, 0, { unit: { label: 'morceau', grams: 5 } }),
   F('pizza', 'Pizza margherita', 'autre', 240, 10, 30, 8.5, 2),
   F('burger', 'Hamburger (fast-food)', 'autre', 250, 13, 26, 10, 1.5, { unit: { label: 'burger', grams: 220 } }),
+  // Burger King France, valeurs par portion (482 kcal le Big King, 239 kcal la petite frite) ;
+  // poids de portion estimés : c'est le nombre de portions qui compte.
+  F('bk_big_king', 'Big King (Burger King)', 'autre', 241, 13.5, 15, 14, 1, { unit: { label: 'burger', grams: 200 } }),
+  F('bk_petite_frite', 'Petite frite (Burger King)', 'autre', 299, 3.75, 45, 12.5, 3.75, { unit: { label: 'petite frite', grams: 80 } }),
   F('croissant', 'Croissant', 'autre', 410, 8, 45, 21, 2, { unit: { label: 'croissant', grams: 55 } }),
   F('barre_prot', 'Barre protéinée', 'autre', 350, 33, 30, 11, 6, { unit: { label: 'barre', grams: 60 } }),
 

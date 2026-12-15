@@ -128,6 +128,7 @@ export const IDEAS = [
 // Repas libres malins : le repas entier en kcal estimées (kcal), ce que coûte
 // souvent la version resto ou fast-food (resto), et comment en payer moins.
 export const CHEAT_IDEAS = [
+  { name: 'Big King et petite frite (Burger King)', kcal: 720, resto: 1050, tip: 'Big King 482 kcal, petite frite 239 kcal, avec un soda zéro ou de l’eau. Le menu avec frite moyenne et soda classique monte vers 1 050 kcal.' },
   { name: 'Burger maison et frites au four', kcal: 850, resto: 1300, tip: 'Pain burger, steak 15 %, cheddar, sauce maison, 150 g de frites au four.' },
   { name: 'Pizza maison généreuse', kcal: 900, resto: 1200, tip: 'Pâte fine, bonne garniture, une mozzarella entière. Une pizza de pizzeria fait souvent 1 100 à 1 300 kcal.' },
   { name: 'Pizza en pizzeria et 2 demis', kcal: 1400, resto: 1400, tip: 'Prends une pâte fine, évite l’huile pimentée, bois de l’eau entre les bières.' },
