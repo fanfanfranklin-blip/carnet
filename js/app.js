@@ -801,6 +801,14 @@ function openAdd(mealId, mode = 'day') {
   renderSheet();
 }
 
+// Nombre de portions entières saisies (0 si les grammes ne tombent pas sur un multiple).
+function unitCount() {
+  const u = sheetCtx.food?.unit, g = sheetCtx.grams;
+  if (!u || !g) return 0;
+  const n = Math.round(g / u.grams);
+  return n > 0 && Math.abs(n * u.grams - g) < 0.5 ? n : 0;
+}
+
 function renderSheet() {
   if (!sheetCtx) { sheet.hidden = true; return; }
   const { mealId, food } = sheetCtx;
@@ -822,7 +830,7 @@ function renderSheet() {
       <p class="small muted">Pour 100 g : ${fmt(food.k)} kcal · P ${fmt(food.p, 1)} · G ${fmt(food.g, 1)} · L ${fmt(food.l, 1)}${food.state ? ` · pesé ${food.state}` : ''}</p>
       ${isSpray ? `<div class="row" style="margin-top:10px"><div class="grow"><label for="s-sprays">Pulvérisations</label><input id="s-sprays" inputmode="numeric" data-action="s-sprays" value="${sheetCtx.sprays ?? 8}"></div><div class="grow"><label for="s-grams">ou grammes</label><input id="s-grams" inputmode="decimal" data-action="s-grams" value="${fmt(grams, 1)}"></div></div>`
         : `<div class="row" style="margin-top:10px"><div class="grow"><label for="s-grams">Grammes</label><input id="s-grams" inputmode="decimal" data-action="s-grams" value="${fmt(grams, 1)}"></div>
-          ${food.unit ? `<button class="chip" data-action="s-unit" style="align-self:flex-end">1 ${esc(food.unit.label)} = ${fmt(food.unit.grams)} g</button>` : ''}</div>`}
+          ${food.unit ? (() => { const n = unitCount(); return `<button class="chip" data-action="s-unit" style="align-self:flex-end">${n ? `${n} ${esc(n > 1 && !/[sx]$|\s/.test(food.unit.label) ? food.unit.label + 's' : food.unit.label)} · +1` : `1 ${esc(food.unit.label)} = ${fmt(food.unit.grams)} g`}</button>`; })() : ''}</div>`}
       <p class="num" style="margin:12px 0" id="s-live">${fmt(n.kcal)} kcal · ${fmt(n.p, 1)} g P</p>
       <button class="btn-primaire btn-plein" data-action="sheet-add">Ajouter${sheetCtx.mode === 'composer' ? ' au repas' : sheetCtx.mode === 'courses' ? ' aux courses' : ` · ${esc(meal.label)}`}</button></div>`;
     return;
@@ -921,7 +929,7 @@ const actions = {
     sheetCtx.food = f; sheetCtx.grams = null; renderSheet();
     setTimeout(() => document.getElementById(f.unit?.spray ? 's-sprays' : 's-grams')?.select(), 50);
   },
-  's-unit': () => { sheetCtx.grams = sheetCtx.food.unit.grams; renderSheet(); },
+  's-unit': () => { sheetCtx.grams = (unitCount() + 1) * sheetCtx.food.unit.grams; sheetCtx.sprays = null; renderSheet(); },
   'sheet-add': () => {
     const f = sheetCtx.food;
     const grams = sheetGrams();
