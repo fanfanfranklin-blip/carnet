@@ -77,6 +77,16 @@ export async function readDay(date) {
   return { steps, activeKcal, sleep };
 }
 
+// Séances de la montre (Health Connect « exercice ») sur les derniers jours. APK 1.4 et plus.
+// demander = true : affiche la demande d'accès si besoin ; sinon, lecture silencieuse (échoue sans accès).
+export async function readWorkouts(days = 7, demander = false) {
+  if (!Health) throw new Error('indisponible');
+  if (demander) await Health.requestAuthorization({ read: ['workouts'] });
+  const now = new Date();
+  const r = await Health.queryWorkouts({ startDate: new Date(now - days * 864e5).toISOString(), endDate: now.toISOString(), limit: 100, ascending: true });
+  return r.workouts || [];
+}
+
 export const openSettings = () => Health && Health.openHealthConnectSettings && Health.openHealthConnectSettings();
 
 // Sauvegarde dans l'appli Android : écrit le fichier puis ouvre le partage Android

@@ -236,6 +236,36 @@ function mergeWeights(list) {
 
 // ---------- Rappels ----------
 
+// Séances de la montre : un jour des 7 derniers jours avec un renforcement ou un HIIT de 20 min et plus
+// passe en « jour de séance » seulement si tu n'as pas encore répondu Oui ou Non ; sinon, la séance est juste signalée.
+let detecting = null;
+async function detectSeances(demander = false, quiet = false) {
+  if (detecting && !demander) return detecting;
+  detecting = runDetect(demander, quiet);
+  try { return await detecting; } finally { detecting = null; }
+}
+async function runDetect(demander, quiet) {
+  if (!Montre.Health || S.profile.autoSeance === false) return null;
+  try {
+    const found = E.seancesByDay(await Montre.readWorkouts(7, demander));
+    const changed = [];
+    for (const [date, info] of Object.entries(found)) {
+      if (date > St.today()) continue;
+      const day = St.getDay(S, date);
+      day.seance = info;
+      if (day.type == null) { day.type = 'on'; day.typeSource = 'montre'; changed.push(date); }
+    }
+    if (Object.keys(found).length) persist();
+    if (changed.length) render();
+    if (changed.length && !quiet) { toast(changed.includes(St.today()) ? `Séance détectée sur ta montre (${fmt(found[St.today()].minutes)} min) : aujourd’hui passe en jour de séance.` : `Séance détectée sur ta montre : ${changed.length} jour${changed.length > 1 ? 's' : ''} passé${changed.length > 1 ? 's' : ''} en jour de séance.`); }
+    return { found, changed };
+  } catch (e) {
+    if (quiet) return { error: /denied|permission|authoriz/i.test(String(e?.message || e)) ? 'refus' : 'version' };
+    if (demander) toast(/denied|permission|authoriz/i.test(String(e?.message || e)) ? 'Accès aux séances refusé : autorise « Exercice » pour Forge dans Health Connect.' : 'Séances : mets à jour l’appli Android Forge (version 1.4).');
+    return null;
+  }
+}
+
 // Jours avec une vraie saisie (les jours seulement consultés restent vides).
 const hasEntries = (d) => !!d && (Object.values(d.meals || {}).some((l) => l?.length) || d.steps != null || d.activeKcal != null || d.sleep != null);
 const lostDays = (next) => Object.keys(S.days).filter((d) => hasEntries(S.days[d]) && !hasEntries(next.days[d])).length;
@@ -254,7 +284,7 @@ let notifState = null; // 'ok' | 'refus' | 'absent', connu après la première p
 // Reprogramme les notifications d'après les réglages ; message seulement quand on vient de les toucher.
 async function syncRappels(parle = false) {
   try {
-    const r = await Rappels.programmer(S.rappels, { demander: parle });
+    const r = await Rappels.programmer(S.rappels, { demander: parle, cheats: S.cheats });
     const changed = r !== notifState; notifState = r;
     if (changed && location.hash === '#reglages') render();
     if (parle) toast(r === 'ok' ? 'Rappels programmés.' : r === 'refus' ? 'Notifications refusées : autorise-les pour Forge dans les paramètres Android.' : '');
@@ -352,8 +382,9 @@ function renderJour() {
     <div class="daynav"><button data-action="day" data-d="-1" aria-label="Jour précédent">‹</button><button data-action="day" data-d="1" aria-label="Jour suivant">›</button></div></div>
   ${S.restoreOffer ? restoreBanner() : ''}
   ${rem.length ? `<div class="rappel"><ul>${rem.map(([b, txt, btn]) => `<li><b>${esc(b)}</b> · ${esc(txt)}${btn ? ` ${btn}` : ''}</li>`).join('')}</ul></div>` : ''}
-  <section class="card row between${day.type ? '' : ' alerte'}"><span>Séance ce matin ?</span>
-    <div class="segment"><button class="${day.type === 'on' ? 'on' : ''}" data-action="set-type" data-type="on">Oui</button><button class="${day.type === 'off' ? 'on' : ''}" data-action="set-type" data-type="off">Non</button></div></section>
+  <section class="card${day.type ? '' : ' alerte'}"><div class="row between"><span>Séance ce matin ?</span>
+    <div class="segment"><button class="${day.type === 'on' ? 'on' : ''}" data-action="set-type" data-type="on">Oui</button><button class="${day.type === 'off' ? 'on' : ''}" data-action="set-type" data-type="off">Non</button></div></div>
+    ${day.seance ? `<p class="small muted" style="margin:8px 0 0">⌚ Montre : séance de ${fmt(day.seance.minutes)} min${day.seance.kcal ? ` · ${fmt(day.seance.kcal)} kcal` : ''}${day.typeSource === 'montre' && day.type === 'on' ? ' · jour passé en séance tout seul (touche « Non » si c’est faux)' : day.type === 'off' ? ' · tu as répondu « Non » : touche « Oui » si c’était bien une séance' : ''}.</p>` : ''}</section>
   <section class="card"><div class="jauge">${ring(tot.kcal, t.kcal)}
     <div><div class="grand num ${rest < 0 ? 'ecart' : ''}">${fmt(Math.abs(rest))}</div><div class="legende">${rest >= 0 ? 'kcal restantes' : 'kcal de trop'} sur ${fmt(t.kcal)}</div>
     ${t.smoothing ? `<div class="small muted">−${fmt(t.smoothing)} kcal : ${t.smoothingWhy}</div>` : ''}</div></div>
@@ -806,7 +837,9 @@ function renderReglages() {
     ${Rappels.RAPPELS.map((r) => { const c = S.rappels[r.key]; return `<div class="row between" style="margin-top:8px;gap:8px">
       <button class="chip ${c.on ? 'on' : ''}" data-action="rappel-toggle" data-key="${r.key}">${esc(r.label)}</button>
       <input type="time" data-rappel-heure="${r.key}" value="${esc(c.heure)}" ${c.on ? '' : 'disabled'} style="width:110px"></div>`; }).join('')}`
-    : '<p class="small muted">Les rappels à heure fixe (saisie du soir, tour de taille, sauvegarde, pesée) fonctionnent dans l’appli Android Forge, à partir de la version 1.3. Ici, les rappels s’affichent en haut de l’écran Jour.</p>'}</section>
+    : '<p class="small muted">Les rappels à heure fixe (saisie du soir, tour de taille, sauvegarde, pesée, repas libre) fonctionnent dans l’appli Android Forge, à partir de la version 1.3. Ici, les rappels s’affichent en haut de l’écran Jour.</p>'}</section>
+  ${Montre.Health ? `<section class="card"><h3>Séances de la montre</h3><p class="small muted">Un renforcement, de la callisthénie ou un HIIT de 20 min et plus, lu dans Health Connect, répond « Oui » à « Séance ce matin ? » si tu n’as pas encore répondu. Ta réponse l’emporte toujours.</p>
+    <button class="chip ${S.profile.autoSeance === false ? '' : 'on'}" data-action="auto-seance">Détecter mes séances Garmin</button></section>` : ''}
   <details class="card"><summary>Crédits photos</summary>
     <p class="small muted">Photos des idées repas trouvées via Openverse, sous licences Creative Commons ou domaine public, recadrées. Merci aux photographes.</p>
     <ul class="credits">${IDEAS.filter((i) => PHOTOS[i.id]).map((i) => { const c = PHOTOS[i.id]; return `<li><b>${esc(i.name)}</b> : <a href="${esc(c.u)}" target="_blank" rel="noopener">${esc(c.t || 'photo')}</a>, ${esc(c.a)} · ${esc(c.l)}</li>`; }).join('')}</ul></details>
@@ -1002,7 +1035,7 @@ const actions = {
     if (replaceState(prev.state, 'carnet.v1.avant-reprise', copy)) toast('Dernière version saine reprise.');
   },
   'restore-dismiss': () => { if (!confirm(St.rescueSaved() ? 'Repartir d’un carnet vide ? La copie brute reste gardée sur le téléphone.' : 'Repartir d’un carnet vide ? Aucune copie n’a pu être gardée : les anciennes données seront perdues.')) return; delete S.restoreOffer; blockSave = false; persist(); render(); },
-  'set-type': (el) => { St.getDay(S, viewDate).type = el.dataset.type; persist(); render(); },
+  'set-type': (el) => { const d = St.getDay(S, viewDate); d.type = el.dataset.type; d.typeSource = 'manuel'; persist(); render(); },
   'add-template': (el) => {
     const t = templateFor(el.dataset.meal);
     St.getDay(S, viewDate).meals[el.dataset.meal] = structuredClone(t.items);
@@ -1222,6 +1255,7 @@ const actions = {
     const s = E.smoothCheatMeal(extra, days, 200, after);
     S.cheats.push({ date, meal, kcal: Math.round(kcal), extra, perDay: s.perDay, days, after, uncovered: s.uncovered });
     persist(); render(); toast(`Lissé : −${s.perDay} kcal par jour sur ${days} jour${days > 1 ? 's' : ''} avant${after ? ` et ${after} après` : ''}.`);
+    syncRappels(); // rappel du matin du jour J
   },
   'ov-spread': (el) => {
     const day = St.getDay(S, viewDate);
@@ -1244,7 +1278,7 @@ const actions = {
     input.value = c.kcal; input.scrollIntoView({ behavior: 'smooth', block: 'center' });
     toast(`${c.name} : ~${fmt(c.kcal)} kcal. Choisis le jour, puis Prévoir et lisser.`);
   },
-  'del-cheat': (el) => { S.cheats = S.cheats.filter((c) => c.date !== el.dataset.date); persist(); render(); },
+  'del-cheat': (el) => { S.cheats = S.cheats.filter((c) => c.date !== el.dataset.date); persist(); render(); syncRappels(); },
   'pesees': async (el) => {
     el.disabled = true; el.textContent = 'Lecture de Health Connect…';
     try { const n = mergeWeights(await Montre.readWeights()); persist(); render(); toast(n ? `${n} pesée${n > 1 ? 's' : ''} importée${n > 1 ? 's' : ''}.` : 'Aucune nouvelle pesée : ouvre l’appli Basic-Fit pour synchroniser, puis réessaie.'); }
@@ -1259,6 +1293,11 @@ const actions = {
       if (r.steps > 0) { day.steps = r.steps; got.push(`${fmt(r.steps)} pas`); }
       if (r.activeKcal > 0) { day.activeKcal = r.activeKcal; got.push(`${fmt(r.activeKcal)} kcal actives`); }
       if (r.sleep > 0) { day.sleep = r.sleep; got.push(`${String(r.sleep).replace('.', ',')} h de sommeil`); }
+      const sc = await detectSeances(true, true);
+      const seance = sc?.found?.[viewDate];
+      if (seance) got.push(`séance de ${fmt(seance.minutes)} min${sc.changed.includes(viewDate) ? ' (jour passé en séance)' : ''}`);
+      if (sc?.error === 'version') got.push('séances : mets à jour Forge (1.4)');
+      if (sc?.error === 'refus') got.push('séances : autorise « Exercice » dans Health Connect');
       persist(); render();
       toast(got.length ? `Montre : ${got.join(', ')}.` : 'Rien trouvé pour ce jour : synchronise Garmin Connect, puis réessaie.');
     } catch (e) {
@@ -1292,6 +1331,14 @@ const actions = {
     await syncRappels(c.on);
   },
   'rappel-allow': () => syncRappels(true),
+  'auto-seance': async () => {
+    S.profile.autoSeance = S.profile.autoSeance === false; persist(); render();
+    if (S.profile.autoSeance) {
+      const r = await detectSeances(true, true);
+      if (r?.error) toast(r.error === 'refus' ? 'Accès aux séances refusé : autorise « Exercice » pour Forge dans Health Connect.' : 'Séances : mets à jour l’appli Android Forge (version 1.4).');
+      else if (r) { const n = Object.keys(r.found).length; toast(n ? `${n} jour${n > 1 ? 's' : ''} de séance trouvé${n > 1 ? 's' : ''} sur 7 jours.` : 'Aucune séance de renforcement sur 7 jours : synchronise Garmin Connect.'); }
+    }
+  },
 
   'reset': () => {
     if (!confirm('Effacer toutes les données de ce téléphone ? Exporte d’abord une sauvegarde : c’est irréversible.')) return;
@@ -1399,6 +1446,7 @@ let shownToday = St.today();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   syncRappels(); // retour des paramètres Android : l'autorisation a peut-être changé
+  detectSeances();
   const now = St.today();
   if (now === shownToday) return;
   const moved = viewDate === shownToday;
@@ -1410,6 +1458,7 @@ document.addEventListener('visibilitychange', () => {
 persist();
 render();
 syncRappels();
+detectSeances();
 
 if (navigator.storage && navigator.storage.persist) {
   navigator.storage.persisted()

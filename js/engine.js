@@ -255,3 +255,22 @@ export function restQuota(target, eaten, p) {
     fatMin: Math.max(0, Math.round(fatFloor - eaten.l)),
   };
 }
+
+// Séances lues sur la montre (Health Connect) : renforcement, callisthénie, HIIT… de 20 min et plus.
+// La marche, la course ou le vélo ne font pas un « jour de séance » au sens du programme.
+export const SEANCE_TYPES = new Set(['strengthTraining', 'traditionalStrengthTraining', 'functionalStrengthTraining', 'calisthenics',
+  'weightlifting', 'highIntensityIntervalTraining', 'crossTraining', 'coreTraining', 'bootCamp', 'gymnastics', 'mixedCardio']);
+export const SEANCE_MIN = 20;
+const localIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export function seancesByDay(workouts) {
+  const out = {};
+  for (const w of workouts || []) {
+    const minutes = Math.round((w.duration || 0) / 60);
+    if (!SEANCE_TYPES.has(w.workoutType) || minutes < SEANCE_MIN) continue;
+    const day = localIso(new Date(w.startDate));
+    const o = out[day] || (out[day] = { minutes: 0, kcal: 0, types: [] });
+    o.minutes += minutes; o.kcal += Math.round(w.totalEnergyBurned || 0);
+    if (!o.types.includes(w.workoutType)) o.types.push(w.workoutType);
+  }
+  return out;
+}

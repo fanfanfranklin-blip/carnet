@@ -303,6 +303,31 @@ test('Écart pour l’eau : +400 kcal au-dessus de la cible de base', () => {
   eq(Eng.isWaterEcart?.(2150, 1740), true); eq(Eng.isWaterEcart?.(1900, 1740), false);
 });
 
+// ---- Rappel du repas libre ----
+const NOW = new Date('2026-12-17T10:00:00');
+test('Rappel repas libre : le matin du jour J, à l’heure réglée', () => {
+  const plan = R.planRappels(R.DEFAULT_RAPPELS, { cheats: [{ date: '2026-12-21', meal: 'soir', kcal: 1600 }], now: NOW });
+  const n = plan.find((x) => x.id === 201);
+  eq(!!n, true, 'programmé');
+  eq(n && new Date(n.schedule.at).getTime(), new Date('2026-12-21T08:00:00').getTime(), 'le 21 à 8 h');
+  eq(/ce soir/.test(n?.body) && String(n?.body).replace(/\s/g, '').includes('1600kcal'), true, n?.body);
+});
+test('Rappel repas libre : rien pour un repas passé ou si le rappel est coupé', () => {
+  const cheats = [{ date: '2026-12-10', meal: 'soir', kcal: 1600 }, { date: '2026-12-17', meal: 'midi', kcal: 1200 }];
+  eq(R.planRappels(R.DEFAULT_RAPPELS, { cheats, now: NOW }).filter((x) => x.id >= 200).length, 0, '8 h déjà passée aujourd’hui');
+  eq(R.planRappels({ ...R.DEFAULT_RAPPELS, libre: { on: false, heure: '08:00' } }, { cheats: [{ date: '2026-12-21', meal: 'soir', kcal: 1600 }], now: NOW }).filter((x) => x.id >= 200).length, 0, 'coupé');
+});
+
+// ---- Séances lues sur la montre ----
+const wk = (type, start, min, kcal) => ({ workoutType: type, startDate: start, endDate: start, duration: min * 60, totalEnergyBurned: kcal });
+test('Séance : renforcement ou HIIT de 20 min et plus, pas la marche', () => {
+  const d = Eng.seancesByDay?.([wk('strengthTraining', '2026-12-15T18:00:00', 52, 380), wk('walking', '2026-12-16T12:00:00', 60, 250),
+    wk('highIntensityIntervalTraining', '2026-12-17T07:00:00', 12, 120), wk('calisthenics', '2026-12-17T18:30:00', 45, 300)]);
+  eq(Object.keys(d || {}).sort().join(','), '2026-12-15,2026-12-17', 'jours de séance');
+  eq(d?.['2026-12-15']?.minutes, 52); eq(d?.['2026-12-15']?.kcal, 380);
+  eq(d?.['2026-12-17']?.minutes, 45, 'HIIT de 12 min ignoré');
+});
+
 const ok = results.filter((r) => r.ok).length;
 out.innerHTML = `<h1>${ok} / ${results.length} tests réussis</h1>` + results.map((r) =>
   `<p class="${r.ok ? 'ok' : 'ko'}">${r.ok ? 'OK' : 'ÉCHEC'} — ${r.name}${r.msg ? ' : ' + r.msg : ''}</p>`).join('');
