@@ -150,16 +150,53 @@ export function slope(points) {
 
 // Dépense réelle estimée à partir des apports saisis et de l'évolution du poids.
 // intakes = [{date, kcal}] (journées saisies complètement), weights = [{date, value}].
-export function estimateTdee(intakes, weights) {
+// Les pesées des jours d'eau (après un écart) sont mises de côté, et la pente est robuste aux pics.
+export function estimateTdee(intakes, weights, { exclude = new Set() } = {}) {
   if (intakes.length < 14) return null;
   const first = intakes.map((d) => d.date).sort()[0];
-  const w = weights.filter((x) => x.date >= first);
-  if (w.length < 4) return null;
-  const span = toOrdinal(w[w.length - 1].date) - toOrdinal(w[0].date);
-  if (span < 10) return null;
+  const inWindow = weights.filter((x) => x.date >= first).sort((a, b) => a.date.localeCompare(b.date));
+  const enough = (pts) => pts.length >= 4 && toOrdinal(pts[pts.length - 1].date) - toOrdinal(pts[0].date) >= 10;
+  let w = inWindow.filter((x) => !exclude.has(x.date)), fallback = false;
+  // Trop peu de pesées propres (3 par semaine, écarts fréquents) : on garde tout, la pente robuste encaisse les pics.
+  if (!enough(w) && enough(inWindow)) { w = inWindow; fallback = true; }
+  if (!enough(w)) return null;
   const avgIntake = intakes.reduce((s, d) => s + d.kcal, 0) / intakes.length;
-  const kgPerDay = slope(w);
-  return { tdee: avgIntake - kgPerDay * 7700, avgIntake, kgPerWeek: kgPerDay * 7 };
+  const kgPerDay = theilSen(w);
+  return { tdee: avgIntake - kgPerDay * 7700, avgIntake, kgPerWeek: kgPerDay * 7, excluded: inWindow.length - w.length, used: w.length, fallback };
+}
+
+// Pente de Theil-Sen : médiane des pentes entre toutes les paires de pesées.
+// Un pic d'eau isolé (sel, glycogène, repas libre) ne la fait presque pas bouger, contrairement aux moindres carrés.
+export function theilSen(points) {
+  const xs = points.map((pt) => toOrdinal(pt.date));
+  const slopes = [];
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      if (xs[j] !== xs[i]) slopes.push((points[j].value - points[i].value) / (xs[j] - xs[i]));
+    }
+  }
+  if (!slopes.length) return 0;
+  slopes.sort((a, b) => a - b);
+  const m = slopes.length >> 1;
+  return slopes.length % 2 ? slopes[m] : (slopes[m - 1] + slopes[m]) / 2;
+}
+
+// Après un écart (repas libre, dépassement), 2 à 4 jours d'eau : glycogène (≈ 3 g d'eau par gramme), sel, digestion.
+export const WATER_DAYS = 3, WATER_SURPLUS = 400;
+// Un dépassement compte pour l'eau à partir de +400 kcal sur la cible de base (gros apport de glucides et de sel).
+export const isWaterEcart = (eaten, baseKcal) => eaten - baseKcal >= WATER_SURPLUS;
+export const fromOrdinal = (o) => new Date(o * 86400000).toISOString().slice(0, 10);
+export function waterDates(ecarts, days = WATER_DAYS) {
+  const out = new Set();
+  for (const d of ecarts) for (let k = 1; k <= days; k++) out.add(fromOrdinal(toOrdinal(d) + k));
+  return out;
+}
+// Pause du recalage seulement si la dernière pesée est une pesée d'eau : reprise au premier jour propre.
+export function waitAfterEcart(lastWeighDate, ecarts, days = WATER_DAYS) {
+  if (!lastWeighDate) return null;
+  const t = toOrdinal(lastWeighDate);
+  const hit = ecarts.map(toOrdinal).filter((o) => t > o && t - o <= days);
+  return hit.length ? fromOrdinal(Math.max(...hit) + days + 1) : null;
 }
 
 // Proposition d'ajustement de la cible : jamais appliquée sans validation.

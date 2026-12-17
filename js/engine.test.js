@@ -263,6 +263,46 @@ test('Plancher de lipides : le fromage ajouté est retiré quand le plancher bai
 test('Plancher de lipides : 0 pulvérisation choisie reste 0', () => eq(oilOf(solveMeal(meal(0), { kcal: 800, protein: 55, fatMin: 15 }, foods)).grams, 0));
 test('Plancher de lipides : une huile déjà généreuse n’est pas réduite', () => eq(oilOf(solveMeal(meal(30), { kcal: 800, protein: 55, fatMin: 5 }, foods)).grams >= 18, true));
 
+// ---- Balance : pics d'eau après un écart ----
+const isoDay = (n) => new Date(Date.UTC(2026, 10, 1 + n)).toISOString().slice(0, 10); // 1er nov. + n jours
+const descente = (n, pente = -0.05) => Array.from({ length: n }, (_, i) => ({ date: isoDay(i), value: 72 + pente * i }));
+test('Pente robuste : deux pesées gonflées par l’eau ne la faussent pas', () => {
+  const pts = descente(14); pts[12].value += 1.5; pts[13].value += 1.2;
+  const s = Eng.theilSen?.(pts);
+  eq(Math.abs(s - -0.05) < 0.01, true, `pente ${s?.toFixed?.(3)} au lieu de −0,050 kg/jour`);
+});
+test('Pente robuste : pesées peu nombreuses (3 par semaine)', () => {
+  const pts = descente(28).filter((_, i) => i % 7 === 0 || i % 7 === 2 || i % 7 === 4); pts[pts.length - 1].value += 1.5;
+  eq(Math.abs(Eng.theilSen?.(pts) - -0.05) < 0.012, true);
+});
+test('Jours d’eau : les 3 jours qui suivent un écart', () => {
+  const w = Eng.waterDates?.([isoDay(5)]);
+  eq([...(w || [])].sort().join(','), [isoDay(6), isoDay(7), isoDay(8)].join(','));
+});
+test('Dépense estimée : pesées d’eau mises de côté et comptées', () => {
+  const intakes = Array.from({ length: 14 }, (_, i) => ({ date: isoDay(i), kcal: 1800 }));
+  const pts = descente(14); pts[11].value += 1.5; pts[12].value += 1.2;
+  const est = Eng.estimateTdee(intakes, pts, { exclude: Eng.waterDates?.([isoDay(10)]) });
+  eq(est?.excluded, 3, 'pesées des jours 11, 12 et 13 mises de côté');
+  eq(Math.abs(est.tdee - (1800 + 0.05 * 7700)) < 60, true, `dépense ${Math.round(est.tdee)} au lieu de 2 185`);
+});
+test('Pause seulement si la dernière pesée est une pesée d’eau', () => {
+  eq(Eng.waitAfterEcart(isoDay(12), [isoDay(3), isoDay(10)]), isoDay(14), 'dernière pesée au jour 12 : attendre le jour 14');
+  eq(Eng.waitAfterEcart(isoDay(15), [isoDay(10)]), null, 'pesée propre après l’eau : pas de pause');
+  eq(Eng.waitAfterEcart(isoDay(9), [isoDay(10)]), null, 'pesée avant l’écart : pas de pause');
+  eq(Eng.waitAfterEcart(null, [isoDay(10)]), null, 'aucune pesée');
+});
+test('Trop de pesées d’eau : calcul quand même, sur toutes, signalé', () => {
+  const intakes = Array.from({ length: 14 }, (_, i) => ({ date: isoDay(i), kcal: 1800 }));
+  const pts = [0, 4, 7, 11, 13].map((i) => descente(14)[i]);
+  const est = Eng.estimateTdee(intakes, pts, { exclude: new Set([isoDay(4), isoDay(7), isoDay(11)]) });
+  eq(est?.fallback, true, 'repli signalé'); eq(est?.used, 5, 'toutes les pesées');
+  eq(Math.abs(est.tdee - 2185) < 60, true);
+});
+test('Écart pour l’eau : +400 kcal au-dessus de la cible de base', () => {
+  eq(Eng.isWaterEcart?.(2150, 1740), true); eq(Eng.isWaterEcart?.(1900, 1740), false);
+});
+
 const ok = results.filter((r) => r.ok).length;
 out.innerHTML = `<h1>${ok} / ${results.length} tests réussis</h1>` + results.map((r) =>
   `<p class="${r.ok ? 'ok' : 'ko'}">${r.ok ? 'OK' : 'ÉCHEC'} — ${r.name}${r.msg ? ' : ' + r.msg : ''}</p>`).join('');

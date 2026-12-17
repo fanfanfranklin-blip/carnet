@@ -47,6 +47,14 @@ function dateLabel(date) {
   if (date === St.addDays(t, 1)) return 'Demain';
   return new Date(date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 }
+// « jusqu'à demain », « jusqu'au jeudi 3 décembre » ; « ta pesée d'hier », « ta pesée du lundi 1er… ».
+function dateWith(date, au, de) {
+  const l = dateLabel(date);
+  if (l === "Aujourd'hui") return de ? 'd’aujourd’hui' : 'aujourd’hui';
+  if (l === 'Hier') return de ? 'd’hier' : 'hier';
+  if (l === 'Demain') return de ? 'de demain' : 'demain';
+  return `${de ? 'du' : au} ${l}`;
+}
 const shortDay = (date) => new Date(date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '');
 
 // ---------- Calculs de la journée ----------
@@ -74,6 +82,21 @@ function overshootCard(day, rest) {
 }
 
 const dayType = (date) => St.getDay(S, date).type || 'off';
+
+// Écarts qui gonflent la balance (60 derniers jours) : repas libres, et journées notées à +400 kcal ou plus
+// au-dessus de la cible de base (sans lissage ni rattrapage : manger normalement pendant un rattrapage n'est pas un écart).
+function ecartDates() {
+  const today = St.today(), out = new Set();
+  for (const c of S.cheats) if (c.date <= today && ord(today) - ord(c.date) <= 60) out.add(c.date);
+  for (const [d, day] of Object.entries(S.days)) {
+    if (d > today || ord(today) - ord(d) > 60) continue;
+    const eaten = dayTotals(d).kcal;
+    if (eaten && E.isWaterEcart(eaten, E.dailyTargets(S.profile, dayType(d)).kcal)) out.add(d);
+  }
+  return [...out].sort();
+}
+// Pesées des 3 jours qui suivent un écart : de l'eau, pas de la graisse.
+const waterSet = () => E.waterDates(ecartDates());
 const cheatOn = (date) => S.cheats.find((c) => c.date === date);
 
 function smoothingOn(date) {
@@ -581,7 +604,7 @@ function renderCourses() {
 
 // ---------- Écran Corps ----------
 
-function lineChart(points, avg, { h = 150, unit = 'kg' } = {}) {
+function lineChart(points, avg, { h = 150, unit = 'kg', water = new Set() } = {}) {
   if (points.length < 2) return '<p class="small muted">Le graphique apparaît à partir de 2 mesures.</p>';
   const W = 340, H = h, pad = 26;
   const xs = points.map((p) => ord(p.date));
@@ -592,18 +615,21 @@ function lineChart(points, avg, { h = 150, unit = 'kg' } = {}) {
   const path = avg.map((p, i) => `${i ? 'L' : 'M'}${x(ord(p.date)).toFixed(1)},${y(p.value).toFixed(1)}`).join('');
   return `<div class="graph"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Évolution en ${unit}">
     <line x1="${pad}" y1="${H - pad + 4}" x2="${W}" y2="${H - pad + 4}" stroke="#2A2622"/>
-    ${points.map((p) => `<circle cx="${x(ord(p.date)).toFixed(1)}" cy="${y(p.value).toFixed(1)}" r="2.6" fill="#8A8279"/>`).join('')}
+    ${points.map((p) => water.has(p.date)
+      ? `<circle cx="${x(ord(p.date)).toFixed(1)}" cy="${y(p.value).toFixed(1)}" r="3.2" fill="none" stroke="#8A8279" stroke-width="1.3" stroke-dasharray="2 1.5"/>`
+      : `<circle cx="${x(ord(p.date)).toFixed(1)}" cy="${y(p.value).toFixed(1)}" r="2.6" fill="#8A8279"/>`).join('')}
     <path d="${path}" fill="none" stroke="#F08A45" stroke-width="2"/>
     <text x="0" y="${y(max - 0.3) + 4}">${fmt(max - 0.3, 1)}</text><text x="0" y="${y(min + 0.3) + 4}">${fmt(min + 0.3, 1)}</text>
     <text x="${pad}" y="${H - 4}">${shortDay(points[0].date)} ${points[0].date.slice(8)}/${points[0].date.slice(5, 7)}</text>
     <text x="${W - 60}" y="${H - 4}">${points[points.length - 1].date.slice(8)}/${points[points.length - 1].date.slice(5, 7)}</text>
-  </svg><p class="small muted">Points : pesées · trait : moyenne sur 7 jours</p></div>`;
+  </svg><p class="small muted">Points : pesées · trait : moyenne sur 7 jours${points.some((p) => water.has(p.date)) ? ' · ○ pesée d’après un écart : de l’eau, hors moyenne et hors calcul' : ''}</p></div>`;
 }
 
 function renderCorps() {
   const w = [...S.weights].sort((a, b) => a.date.localeCompare(b.date));
   const recent = w.filter((p) => ord(p.date) > ord(St.today()) - 90);
-  const avg = E.movingAverage(recent);
+  const water = waterSet();
+  const avg = E.movingAverage(recent.filter((p) => !water.has(p.date)));
   const waist = [...S.waist].sort((a, b) => a.date.localeCompare(b.date));
   const first = waist[0], last = waist[waist.length - 1];
   app.innerHTML = `
@@ -618,8 +644,8 @@ function renderCorps() {
     </div>
     <button class="btn-primaire btn-plein" style="margin-top:12px" data-action="save-weight">Enregistrer la pesée</button>
     <p class="small muted">Import par capture d’écran lue par Claude : prévu en version 3.</p></section>
-  <section class="card"><h3>Poids</h3>${lineChart(recent, avg)}
-    <table class="liste">${w.slice(-6).reverse().map((p) => `<tr><td>${esc(dateLabel(p.date))}</td><td class="num">${fmt(p.value, 1)} kg${p.fat ? ` · MG ${fmt(p.fat, 1)} %` : ''}${p.muscle ? ` · M ${fmt(p.muscle, 1)} %` : ''}</td><td><button class="x btn-lien" data-action="del-weight" data-date="${esc(p.date)}" aria-label="Supprimer">×</button></td></tr>`).join('')}</table></section>
+  <section class="card"><h3>Poids</h3>${lineChart(recent, avg, { water })}
+    <table class="liste">${w.slice(-6).reverse().map((p) => `<tr><td>${esc(dateLabel(p.date))}</td><td class="num">${fmt(p.value, 1)} kg${water.has(p.date) ? ' <span class="small muted">· eau</span>' : ''}${p.fat ? ` · MG ${fmt(p.fat, 1)} %` : ''}${p.muscle ? ` · M ${fmt(p.muscle, 1)} %` : ''}</td><td><button class="x btn-lien" data-action="del-weight" data-date="${esc(p.date)}" aria-label="Supprimer">×</button></td></tr>`).join('')}</table></section>
   <section class="card"><h3>Tour de taille</h3><p class="legende">Le lundi, à jeun, au nombril, ventre relâché.</p>
     ${first ? `<p class="num">${fmt(last.value, 1)} cm${waist.length > 1 ? ` · <span class="${last.value <= first.value ? '' : 'ecart'}">${last.value - first.value > 0 ? '+' : ''}${fmt(last.value - first.value, 1)} cm depuis le départ</span>` : ' · mesure de départ'}</p>` : '<p class="ecart small">Mesure de départ manquante.</p>'}
     <div class="row" style="margin-top:10px"><input type="date" id="t-date" value="${St.today()}" style="flex:1"><input id="t-cm" inputmode="decimal" placeholder="cm" style="width:90px"><button class="btn-primaire" data-action="save-waist">OK</button></div>
@@ -645,29 +671,35 @@ function weekBars(dates) {
   </svg><p class="small muted">Barres : mangé · pointillés : cible · ● jour de séance</p></div>`;
 }
 
-function weightAvgAround(date) {
-  const pts = S.weights.filter((p) => ord(p.date) <= ord(date) && ord(p.date) > ord(date) - 7);
+function weightAvgAround(date, water = waterSet()) {
+  const pts = S.weights.filter((p) => ord(p.date) <= ord(date) && ord(p.date) > ord(date) - 7 && !water.has(p.date));
   return pts.length ? pts.reduce((s, p) => s + p.value, 0) / pts.length : null;
 }
 
-function analysis() {
+function analysis(ecarts = ecartDates()) {
   const end = St.today();
   const days = Array.from({ length: 28 }, (_, i) => St.addDays(end, -27 + i));
   const complete = days.filter((d) => S.days[d]?.done).map((d) => ({ date: d, kcal: dayTotals(d).kcal }));
   const weights = S.weights.filter((p) => ord(p.date) > ord(end) - 28).sort((a, b) => a.date.localeCompare(b.date));
-  const est = E.estimateTdee(complete, weights);
+  const est = E.estimateTdee(complete, weights, { exclude: E.waterDates(ecarts) });
   const avgTarget = complete.length ? complete.reduce((s, d) => s + targetsFor(d.date, { withCheat: false }).kcal, 0) / complete.length : 0;
-  const prop = E.proposeAdjustment(S.profile, est, avgTarget);
-  return { complete, weights, est, prop };
+  // Juste après un écart, la balance ment : pas de proposition tant que l'eau n'est pas repartie.
+  const wait = est && !est.fallback ? E.waitAfterEcart(weights.at(-1)?.date, ecarts) : null;
+  const prop = wait ? null : E.proposeAdjustment(S.profile, est, avgTarget);
+  return { complete, weights, est, prop, wait };
 }
 
-function verdict(week, avgK, avgP, avgT, target, wNow, wPrev) {
+function verdict(week, avgK, avgP, avgT, target, wNow, wPrev, water = waterSet()) {
   const out = [];
   const pt = targetsFor(St.today()).protein;
   const incomplete = week.filter((d) => d >= S.startDate && d < St.today() && !S.days[d]?.done).length;
   if (incomplete >= 3) out.push(`${incomplete} journées non complètes cette semaine : le bilan est à moitié aveugle. Saisis tout, même le Coca zéro.`);
   if (avgP && avgP < pt - 10) out.push(`Protéines à ${fmt(avgP)} g par jour au lieu de ${fmt(pt)}. C’est elles qui protègent ton muscle pendant la sèche : monte-les.`);
   if (avgK && avgK > avgT + 100) out.push(`Tu manges ${fmt(avgK - avgT)} kcal de plus que ta cible chaque jour en moyenne. Sur la semaine, c’est ${fmt((avgK - avgT) * 7)} kcal : la bouée reste.`);
+  const lastW = [...S.weights].sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+  if (lastW && water.has(lastW.date) && ord(St.today()) - ord(lastW.date) <= 3) {
+    out.push(`Ta pesée ${dateWith(lastW.date, '', true)} suit un écart : si elle monte, c’est de l’eau (glycogène, sel), pas de la graisse. Elle est mise de côté et repart en 2 à 4 jours.`);
+  }
   if (wNow && wPrev) {
     const diff = wNow - wPrev;
     if (diff < -0.01 * wPrev) out.push(`Perte de ${fmt(-diff, 1)} kg en 7 jours : trop rapide, tu risques de perdre du muscle. Remonte un peu si ça continue.`);
@@ -687,9 +719,10 @@ function renderBilan() {
   const avgK = logged.length ? logged.reduce((s, d) => s + dayTotals(d).kcal, 0) / logged.length : 0;
   const avgP = logged.length ? logged.reduce((s, d) => s + dayTotals(d).p, 0) / logged.length : 0;
   const avgT = logged.length ? logged.reduce((s, d) => s + targetsFor(d).kcal, 0) / logged.length : 0;
-  const wNow = weightAvgAround(end), wPrev = weightAvgAround(St.addDays(end, -7));
+  const ecarts = ecartDates(), water = E.waterDates(ecarts);
+  const wNow = weightAvgAround(end, water), wPrev = weightAvgAround(St.addDays(end, -7), water);
   const sessions = week.filter((d) => S.days[d]?.type === 'on').length;
-  const a = analysis();
+  const a = analysis(ecarts);
   const decidedRecently = S.adjustments.some((x) => ord(end) - ord(x.date) < 7);
   const weekNum = Math.floor((ord(end) - ord(S.startDate)) / 7) + 1;
   const upcoming = S.cheats.filter((c) => c.date >= end).sort((x, y) => x.date.localeCompare(y.date));
@@ -705,12 +738,12 @@ function renderBilan() {
       <div><div class="legende">Poids moyen</div>${wNow ? fmt(wNow, 1) + ' kg' : '—'}${wNow && wPrev ? ` <span class="small muted">(${wNow - wPrev > 0 ? '+' : ''}${fmt(wNow - wPrev, 1)})</span>` : ''}</div>
       <div><div class="legende">Tour de taille</div>${S.waist.length ? fmt([...S.waist].sort((x, y) => x.date.localeCompare(y.date)).at(-1).value, 1) + ' cm' : '—'}</div>
     </div></section>
-  <section class="card note"><h3>Le verdict du coach</h3>${verdict(week, avgK, avgP, avgT, null, wNow, wPrev).map((v) => `<p>${esc(v)}</p>`).join('')}</section>
+  <section class="card note"><h3>Le verdict du coach</h3>${verdict(week, avgK, avgP, avgT, null, wNow, wPrev, water).map((v) => `<p>${esc(v)}</p>`).join('')}</section>
   ${a.prop && !decidedRecently ? `<section class="card alerte"><h3>Proposition d’ajustement</h3>
-      <p>Sur ${a.complete.length} journées complètes, tu as mangé en moyenne ${fmt(a.est.avgIntake)} kcal et ton poids a bougé de ${a.est.kgPerWeek > 0 ? '+' : ''}${fmt(a.est.kgPerWeek, 2)} kg par semaine. Ta vraie dépense est donc d’environ ${fmt(a.prop.tdee)} kcal.</p>
+      <p>Sur ${a.complete.length} journées complètes, tu as mangé en moyenne ${fmt(a.est.avgIntake)} kcal et ton poids a bougé de ${a.est.kgPerWeek > 0 ? '+' : ''}${fmt(a.est.kgPerWeek, 2)} kg par semaine${a.est.excluded ? ` (${a.est.excluded} pesée${a.est.excluded > 1 ? 's' : ''} d’après un écart mise${a.est.excluded > 1 ? 's' : ''} de côté)` : ''}${a.est.fallback ? ' (peu de pesées hors écart : toutes comptées, avec un calcul qui amortit les pics)' : ''}. Ta vraie dépense est donc d’environ ${fmt(a.prop.tdee)} kcal.</p>
       <p><b>Je propose ${a.prop.change > 0 ? '+' : ''}${fmt(a.prop.change)} kcal par jour</b> sur ta cible. Rien ne change sans ton accord.</p>
       <div class="actions"><button class="btn-primaire" data-action="adj" data-ok="1" data-change="${a.prop.change}">Accepter</button><button data-action="adj" data-ok="0" data-change="${a.prop.change}">Refuser</button></div></section>`
-    : `<section class="card"><h3>Recalage de la cible</h3><p class="small muted">${a.est ? 'Ta cible colle à tes résultats : aucun ajustement proposé cette semaine.' : `Il faut 14 journées complètes et au moins 4 pesées sur 4 semaines. Pour l’instant : ${a.complete.length} journées, ${a.weights.length} pesées.`}${S.profile.ajustement ? ` Ajustement en cours : ${S.profile.ajustement > 0 ? '+' : ''}${fmt(S.profile.ajustement)} kcal.` : ''}</p></section>`}
+    : `<section class="card"><h3>Recalage de la cible</h3><p class="small muted">${a.wait ? `Recalage en pause jusqu’${dateWith(a.wait, 'au') === 'demain' ? 'à demain' : esc(dateWith(a.wait, 'au'))} : on attend que l’eau de ton dernier écart reparte avant de lire la balance.` : a.est ? `Ta cible colle à tes résultats : aucun ajustement proposé cette semaine.${a.est.excluded ? ` ${a.est.excluded} pesée${a.est.excluded > 1 ? 's' : ''} d’après un écart mise${a.est.excluded > 1 ? 's' : ''} de côté.` : ''}` : `Il faut 14 journées complètes et au moins 4 pesées sur 4 semaines. Pour l’instant : ${a.complete.length} journées, ${a.weights.length} pesées.`}${a.est?.fallback ? ' Peu de pesées hors écart : toutes comptées, avec un calcul qui amortit les pics.' : ''}${S.profile.ajustement ? ` Ajustement en cours : ${S.profile.ajustement > 0 ? '+' : ''}${fmt(S.profile.ajustement)} kcal.` : ''}</p></section>`}
   <section class="card"><h3>Repas libre</h3><p class="legende">Un par semaine, prévu jusqu’à 7 jours avant. Par défaut, l’excédent est lissé sur les jours d’avant, jamais sur les protéines.</p>
     ${upcoming.map((c) => `<div class="row between" style="margin-top:8px"><span>${esc(dateLabel(c.date))} · ${esc(c.meal)} · ~${fmt(c.kcal)} kcal</span><button class="btn-lien" data-action="del-cheat" data-date="${esc(c.date)}">Annuler</button></div>
       <p class="small muted">−${fmt(c.perDay)} kcal par jour sur ${c.days} jour${c.days > 1 ? 's' : ''} avant${c.after ? ` et ${c.after} jour${c.after > 1 ? 's' : ''} après` : ''}${c.uncovered ? ` · ${fmt(c.uncovered)} kcal non compensés` : ''}.</p>`).join('')}
