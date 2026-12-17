@@ -2,6 +2,9 @@ import { bmr, dailyTargets, mealQuotas, solveMeal, sumItems, estimateTdee, propo
 import { foodIndex } from './foods.js';
 import { DEFAULT_PROFILE, DEFAULT_TEMPLATES, load } from './store.js';
 import { IDEAS } from './ideas.js';
+import * as Eng from './engine.js';
+import * as St from './store.js';
+import * as R from './rappels.js';
 
 const results = [];
 function test(name, fn) {
@@ -134,6 +137,84 @@ test('Migration : petit-déj et goûter types remplacés', () => {
   eq(s1.templatesVersion, 2, 'version');
 });
 
+// ---------- Robustesse des données (revue du 17/12/2026) ----------
+function withStorage(fn) {
+  const saved = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); saved[k] = localStorage.getItem(k); }
+  try { return fn(); } finally { localStorage.clear(); for (const [k, v] of Object.entries(saved)) localStorage.setItem(k, v); }
+}
+const rescueKeys = () => Object.keys({ ...localStorage }).filter((k) => k.startsWith('carnet.v1.illisible'));
+
+test('Sauvegarde illisible : copie de secours gardée, rien d’écrasé', () => withStorage(() => {
+  localStorage.setItem('carnet.v1', '{"version":1,"profile":{"poids":70');
+  const s = St.load();
+  eq(St.loadError?.(), true, 'erreur signalée');
+  eq(rescueKeys().length, 1, 'copie de secours');
+  eq(localStorage.getItem(rescueKeys()[0]), '{"version":1,"profile":{"poids":70', 'contenu copié');
+  eq(typeof s.days, 'object', 'état utilisable');
+}));
+test('Sauvegarde « null » : pas de plantage, copie gardée', () => withStorage(() => {
+  localStorage.setItem('carnet.v1', 'null');
+  St.load();
+  eq(St.loadError?.(), true, 'erreur signalée'); eq(rescueKeys().length, 1, 'copie');
+}));
+test('Chargement normal : pas d’erreur et copie du jour précédent gardée', () => withStorage(() => {
+  const raw = JSON.stringify({ version: 1, profile: { ...DEFAULT_PROFILE }, days: { '2026-12-01': { meals: {} } } });
+  localStorage.setItem('carnet.v1', raw); localStorage.removeItem('carnet.v1.veille');
+  St.load();
+  eq(St.loadError?.(), false, 'pas d’erreur');
+  eq(JSON.parse(localStorage.getItem('carnet.v1.veille') || '{}').raw, raw, 'copie de la veille');
+}));
+test('Récupération en attente : la copie de la veille n’est pas écrasée', () => withStorage(() => {
+  localStorage.setItem('carnet.v1.veille', JSON.stringify({ date: '2026-01-01', raw: 'BONNE' }));
+  localStorage.setItem('carnet.v1', JSON.stringify({ version: 1, profile: {}, restoreOffer: true }));
+  St.load();
+  eq(JSON.parse(localStorage.getItem('carnet.v1.veille')).raw, 'BONNE', 'copie intacte');
+}));
+test('Sauvegarde illisible, téléphone plein : signalé, sans copie', () => withStorage(() => {
+  localStorage.setItem('carnet.v1', '{abîmé');
+  const real = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (k, v) { if (k.includes('illisible')) throw new Error('QuotaExceededError'); return real.call(this, k, v); };
+  try { St.load(); } finally { Storage.prototype.setItem = real; }
+  eq(St.loadError?.(), true, 'erreur'); eq(St.rescueSaved?.(), false, 'copie impossible signalée');
+}));
+test('Sauvegardes illisibles : seule la plus récente est gardée', () => withStorage(() => {
+  localStorage.setItem('carnet.v1.illisible-1', 'ANCIENNE');
+  localStorage.setItem('carnet.v1', '{abîmé-2');
+  St.load();
+  eq(rescueKeys().length, 1, 'une seule copie'); eq(localStorage.getItem(rescueKeys()[0]), '{abîmé-2', 'la plus récente');
+  eq(St.rescueSaved?.(), true, 'copie faite');
+}));
+const bk = (extra) => JSON.stringify({ version: 1, profile: { poids: 70 }, days: {}, ...extra });
+const throws = (fn) => { try { fn(); } catch { return true; } return false; };
+test('Import : refuse des jours illisibles', () => eq(throws(() => St.importJson(bk({ days: null }))), true));
+test('Import : refuse une liste d’aliments perso invalide', () => eq(throws(() => St.importJson(bk({ customFoods: {} }))), true));
+test('Import : profil complété avec les valeurs par défaut', () => eq(St.importJson(bk({})).profile.proteinesParKg, DEFAULT_PROFILE.proteinesParKg));
+
+test('Lissage : baisses cumulées plafonnées à 200 kcal par jour', () => eq(Eng.capReduction?.(350, 1740, 1500), 200));
+test('Lissage : plancher du jour respecté (ON 1 700)', () => eq(Eng.capReduction?.(350, 1890, 1700), 190));
+test('Lissage : petite baisse inchangée', () => eq(Eng.capReduction?.(120, 1740, 1500), 120));
+
+test('Saisie : 1 200 g avec espace des milliers', () => eq(Eng.parseNum?.('1 200'), 1200));
+test('Saisie : virgule décimale et champ vide', () => { eq(Eng.parseNum?.('1,5'), 1.5); eq(Eng.parseNum?.(''), null); });
+
+test('Rappels : réglages de départ → soir, tour de taille, sauvegarde', () => {
+  const plan = R.planRappels(R.DEFAULT_RAPPELS);
+  eq(plan.map((n) => n.id).join(','), '101,102,103', 'rappels actifs');
+  const soir = plan.find((n) => n.id === 101);
+  eq(soir.schedule.on.hour, 21, 'heure'); eq(soir.schedule.on.minute, 30, 'minute'); eq(soir.schedule.on.weekday, undefined, 'tous les jours');
+  eq(plan.find((n) => n.id === 102).schedule.on.weekday, 2, 'lundi');
+});
+test('Rappels : un rappel coupé n’est pas programmé, une heure modifiée est suivie', () => {
+  const plan = R.planRappels({ ...R.DEFAULT_RAPPELS, soir: { on: false, heure: '21:30' }, pesee: { on: true, heure: '06:15' } });
+  eq(plan.some((n) => n.id === 101), false, 'soir coupé');
+  const p = plan.find((n) => n.id === 104); eq(p.schedule.on.hour, 6); eq(p.schedule.on.minute, 15);
+});
+
+test('Import d’une ancienne sauvegarde : réglages des rappels complétés', () => eq(St.importJson(bk({})).rappels?.soir?.heure, R.DEFAULT_RAPPELS.soir.heure));
+test('Export : la récupération en attente n’est pas exportée', () => eq(JSON.parse(St.exportJson({ version: 1, profile: {}, restoreOffer: true })).restoreOffer, undefined));
+test('Import : une récupération en attente dans le fichier est ignorée', () => eq(St.importJson(bk({ restoreOffer: true })).restoreOffer, undefined));
+
+test('Import : heure de rappel illisible remplacée par celle de départ', () => eq(St.importJson(bk({ rappels: { soir: { on: true, heure: 'xx' } } })).rappels.soir.heure, R.DEFAULT_RAPPELS.soir.heure));
 const ok = results.filter((r) => r.ok).length;
 out.innerHTML = `<h1>${ok} / ${results.length} tests réussis</h1>` + results.map((r) =>
   `<p class="${r.ok ? 'ok' : 'ko'}">${r.ok ? 'OK' : 'ÉCHEC'} — ${r.name}${r.msg ? ' : ' + r.msg : ''}</p>`).join('');

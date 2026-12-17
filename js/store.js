@@ -1,5 +1,7 @@
 // Stockage local (sur le téléphone uniquement) et valeurs de départ.
 
+import { DEFAULT_RAPPELS } from './rappels.js';
+
 export const DEFAULT_PROFILE = {
   sexe: 'M', age: 41, taille: 174, poids: 69.9,
   // Recalé sur 6 mois de pesées Basic-Fit (juin à décembre 2026) : poids stable à 69,9 kg,
@@ -62,49 +64,103 @@ const empty = () => ({
   favPinned: [], favHidden: [],
   claudeUsage: [],   // { date, feature, in, out, cost }
   claudeBudget: 10,
+  rappels: structuredClone(DEFAULT_RAPPELS),
 });
 
+// Types attendus des listes et objets du carnet : un fichier qui ne les respecte pas est refusé.
+const ARRAYS = ['templates', 'customFoods', 'weights', 'waist', 'reprises', 'cheats', 'adjustments', 'recipes', 'fridge', 'favPinned', 'favHidden', 'claudeUsage'];
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+function check(data) {
+  if (!isObj(data) || data.version !== 1 || !isObj(data.profile)) throw new Error('Fichier de sauvegarde non reconnu.');
+  if (data.days !== undefined && !isObj(data.days)) throw new Error('Sauvegarde abîmée : les journées sont illisibles.');
+  for (const k of ARRAYS) if (data[k] !== undefined && data[k] !== null && !Array.isArray(data[k])) throw new Error(`Sauvegarde abîmée : « ${k} » est illisible.`);
+  if (data.shopping !== undefined && !isObj(data.shopping)) throw new Error('Sauvegarde abîmée : la liste de courses est illisible.');
+}
+
+// Complète un état lu (stockage ou import) avec les valeurs de départ, puis applique les migrations.
+function normalize(data) {
+  const base = empty();
+  const state = { ...base, ...data, profile: { ...base.profile, ...data.profile } };
+  for (const k of ARRAYS) if (!Array.isArray(state[k])) state[k] = base[k];
+  state.days = data.days || {};
+  state.shopping = { ...base.shopping, ...(data.shopping || {}) };
+  state.rappels = Object.fromEntries(Object.entries(base.rappels).map(([k, v]) => {
+    const c = isObj(data.rappels?.[k]) ? data.rappels[k] : {};
+    return [k, { on: typeof c.on === 'boolean' ? c.on : v.on, heure: /^\d{2}:\d{2}$/.test(c.heure) ? c.heure : v.heure }];
+  }));
+  // Migration : si le profil est encore celui de départ, on applique le recalage.
+  if ((data.profileVersion || 1) < PROFILE_VERSION) {
+    const untouched = Object.entries(PROFILE_V1).every(([k, v]) => data.profile?.[k] === v);
+    if (untouched) for (const k of Object.keys(PROFILE_V1)) state.profile[k] = DEFAULT_PROFILE[k];
+    state.profileVersion = PROFILE_VERSION;
+  }
+  // Migration : nouveaux petit-déj et goûter types, demandés explicitement.
+  if ((data.templatesVersion || 1) < TEMPLATES_VERSION) {
+    for (const id of ['pdj', 'gouter']) {
+      const def = DEFAULT_TEMPLATES.find((t) => t.id === id);
+      const i = state.templates.findIndex((t) => t.meal === def.meal);
+      if (i >= 0) state.templates[i] = { ...state.templates[i], items: structuredClone(def.items) };
+      else state.templates.push(structuredClone(def));
+    }
+    state.templatesVersion = TEMPLATES_VERSION;
+  }
+  return state;
+}
+
+let failedLoad = false, rescued = false;
+// Vrai si le dernier chargement a trouvé une sauvegarde illisible (sa copie est gardée à part).
+export const loadError = () => failedLoad;
+// Vrai si la copie de la sauvegarde illisible a pu être faite (faux si le téléphone est plein).
+export const rescueSaved = () => rescued;
+
 export function load() {
+  failedLoad = false; rescued = false;
+  const raw = localStorage.getItem(KEY);
+  if (!raw) return empty();
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return empty();
     const data = JSON.parse(raw);
-    const base = empty();
-    const state = { ...base, ...data, profile: { ...base.profile, ...data.profile } };
-    // Migration : si le profil est encore celui de départ, on applique le recalage.
-    if ((data.profileVersion || 1) < PROFILE_VERSION) {
-      const untouched = Object.entries(PROFILE_V1).every(([k, v]) => data.profile?.[k] === v);
-      if (untouched) for (const k of Object.keys(PROFILE_V1)) state.profile[k] = DEFAULT_PROFILE[k];
-      state.profileVersion = PROFILE_VERSION;
-    }
-    // Migration : nouveaux petit-déj et goûter types, demandés explicitement.
-    if ((data.templatesVersion || 1) < TEMPLATES_VERSION) {
-      for (const id of ['pdj', 'gouter']) {
-        const def = DEFAULT_TEMPLATES.find((t) => t.id === id);
-        const i = (state.templates || []).findIndex((t) => t.meal === def.meal);
-        if (i >= 0) state.templates[i] = { ...state.templates[i], items: structuredClone(def.items) };
-        else state.templates.push(structuredClone(def));
-      }
-      state.templatesVersion = TEMPLATES_VERSION;
-    }
+    check(data);
+    const state = normalize(data);
+    // Copie de la veille : une version saine d'au moins un jour, en cas de pépin.
+    try {
+      const prev = JSON.parse(localStorage.getItem(KEY + '.veille') || 'null');
+      if (!data.restoreOffer && (!prev || prev.date !== today())) localStorage.setItem(KEY + '.veille', JSON.stringify({ date: today(), raw }));
+    } catch { /* stockage plein : la copie attendra */ }
     return state;
   } catch {
+    failedLoad = true;
+    // Une seule copie illisible gardée : la plus récente (les anciennes prendraient trop de place).
+    const old = Object.keys(localStorage).filter((k) => k.startsWith(KEY + '.illisible-'));
+    try { localStorage.setItem(`${KEY}.illisible-${Date.now()}`, raw); rescued = true; } catch { rescued = false; }
+    if (rescued) old.forEach((k) => localStorage.removeItem(k));
     return empty();
   }
 }
 
+// Ancienne version saine, gardée au premier chargement de chaque jour.
+export function previousCopy() {
+  try { const p = JSON.parse(localStorage.getItem(KEY + '.veille') || 'null'); return p && { date: p.date, state: normalize(JSON.parse(p.raw)) }; }
+  catch { return null; }
+}
+
+// Renvoie false si le téléphone refuse d'enregistrer (stockage plein).
 export function save(state) {
-  localStorage.setItem(KEY, JSON.stringify(state));
+  try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
+  catch { return false; }
 }
 
 export function exportJson(state) {
-  return JSON.stringify(state, null, 2);
+  const { restoreOffer, ...rest } = state;
+  return JSON.stringify(rest, null, 2);
 }
 
 export function importJson(text) {
   const data = JSON.parse(text);
-  if (!data || data.version !== 1 || !data.profile) throw new Error('Fichier de sauvegarde non reconnu.');
-  return { ...empty(), ...data };
+  check(data);
+  const state = normalize(data);
+  delete state.restoreOffer;
+  return state;
 }
 
 export function today() {

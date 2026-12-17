@@ -171,3 +171,15 @@ export function spreadOptions(extraKcal, maxDays = 3, capPerDay = 200) {
   if (!out.some((o) => o.ok)) out[maxDays - 1].ok = true; // très gros écart : 3 jours au plafond
   return out;
 }
+
+// Baisse du jour (lissage d'écart + reprise) : jamais plus de 200 kcal, jamais sous le plancher.
+export const MAX_DAILY_REDUCTION = 200;
+export function capReduction(minus, kcal, floor) {
+  return Math.max(0, Math.min(MAX_DAILY_REDUCTION, minus, kcal - floor));
+}
+
+// Lecture d'un nombre saisi : virgule décimale et espaces des milliers acceptés.
+export function parseNum(v) {
+  const x = parseFloat(String(v ?? '').replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'));
+  return Number.isFinite(x) ? x : null;
+}

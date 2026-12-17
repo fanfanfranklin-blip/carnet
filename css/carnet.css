@@ -154,3 +154,7 @@ details.card[open] summary { margin-bottom: 8px; }
 .credits { margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.45; color: var(--velin); }
 .credits li { margin-bottom: 4px; }
 .credits a { color: inherit; }
+
+.rappel.alerte { flex-direction: column; align-items: stretch; border-style: solid; border-color: var(--sanguine); }
+.rappel.alerte p { margin: 0; }
+.rappel.alerte b { color: var(--sanguine); }

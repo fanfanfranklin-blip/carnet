@@ -95,23 +95,35 @@ fibres_100g : 0 si l'étiquette ne les indique pas. portion_g : le poids d'une p
 Si le tableau est illisible ou absent, mets lisible à false, les nombres à 0, et explique pourquoi dans remarque. Sinon, remarque : une phrase courte sur ce qui est incertain, ou une chaîne vide.`;
 
 export async function readLabel(apiKey, base64) {
-  const { default: Anthropic } = await import('https://esm.sh/@anthropic-ai/sdk');
-  // La clé reste sur ce téléphone : l'appel part directement du navigateur vers Anthropic.
-  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
-  const response = await client.beta.messages.create({
-    model: 'claude-opus-5-5',
-    max_tokens: 4000,
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: LABEL_SCHEMA } },
-    messages: [{
-      role: 'user',
-      content: [
-        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: base64 } },
-        { type: 'text', text: LABEL_PROMPT },
-      ],
-    }],
+  // La clé reste sur ce téléphone : l'appel part directement du téléphone vers Anthropic, sans code tiers chargé.
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+      'anthropic-beta': 'server-side-fallback-2026-07-01',
+      'anthropic-dangerous-direct-browser-access': 'true',
+    },
+    body: JSON.stringify({
+      model: 'claude-opus-5-5',
+      max_tokens: 4000,
+      fallbacks: 'default',
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: LABEL_SCHEMA } },
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: base64 } },
+          { type: 'text', text: LABEL_PROMPT },
+        ],
+      }],
+    }),
   });
+  const response = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(response?.error?.message || `erreur ${res.status}`);
+    err.status = res.status; throw err;
+  }
   const cost = costOf(response.usage || {});
   if (response.stop_reason === 'refusal') return { error: 'Claude a refusé de lire cette image.', cost, usage: response.usage };
   if (response.stop_reason === 'max_tokens') return { error: 'Réponse coupée : réessaie avec une photo plus nette.', cost, usage: response.usage };

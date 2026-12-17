@@ -5,10 +5,15 @@ import * as St from './store.js';
 import { IDEAS, IDEA_TAGS, CHEAT_IDEAS, starchEquivalence } from './ideas.js';
 import { PHOTOS, photoSrc } from './photos.js';
 import * as Montre from './montre.js';
+import * as Rappels from './rappels.js';
 import { canDetect, startScan, stopScan, lookupBarcode, readLabel, imageToBase64 } from './scan.js';
 const round5 = E.round5;
 
 let S = St.load();
+// Sauvegarde illisible au démarrage : sa copie est gardée à part, et on propose de reprendre la copie de la veille.
+if (St.loadError()) S.restoreOffer = true;
+// Copie impossible (téléphone plein) : on n'écrit plus rien tant que l'utilisateur n'a pas choisi, sinon les données abîmées seraient écrasées.
+let blockSave = St.loadError() && !St.rescueSaved();
 let storageSafe = null; // stockage protégé par le navigateur (true/false), inconnu au départ
 if (!S.startDate) S.startDate = St.today();
 let foods = foodIndex(S.customFoods);
@@ -16,7 +21,14 @@ let viewDate = St.today();
 const app = document.getElementById('app');
 const sheet = document.getElementById('sheet');
 
-const persist = () => St.save(S);
+let saveWarned = false;
+const persist = () => {
+  if (blockSave) return false;
+  const ok = St.save(S);
+  if (!ok && !saveWarned) { saveWarned = true; setTimeout(() => toast('Stockage du téléphone plein : la dernière saisie n’est pas enregistrée. Fais une sauvegarde.'), 0); }
+  if (ok) saveWarned = false;
+  return ok;
+};
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n, d = 0) => Number(n || 0).toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: 0 });
 const ord = E.toOrdinal;
@@ -90,7 +102,7 @@ function targetsFor(date, { withCheat = true } = {}) {
   let minus = fromCheat + fromReprise;
   if (minus) {
     const floor = type === 'on' ? 1700 : 1500;
-    minus = Math.min(minus, Math.max(0, t.kcal - floor));
+    minus = E.capReduction(minus, t.kcal, floor);
     t.kcal -= minus;
     t.fat -= Math.round((minus * 0.3) / 9);
     t.carbs -= Math.round((minus * 0.7) / 4);
@@ -201,6 +213,38 @@ function mergeWeights(list) {
 
 // ---------- Rappels ----------
 
+// Jours avec une vraie saisie (les jours seulement consultés restent vides).
+const hasEntries = (d) => !!d && (Object.values(d.meals || {}).some((l) => l?.length) || d.steps != null || d.activeKcal != null || d.sleep != null);
+const lostDays = (next) => Object.keys(S.days).filter((d) => hasEntries(S.days[d]) && !hasEntries(next.days[d])).length;
+const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+
+// Remplace le carnet par un autre, après avoir gardé l'actuel en copie. Renvoie false si la copie est impossible.
+function replaceState(next, copyKey, copy = St.exportJson(S)) {
+  try { localStorage.setItem(copyKey, copy); }
+  catch { toast('Téléphone plein : impossible de garder une copie du carnet actuel. Fais d’abord une sauvegarde (Réglages).'); return false; }
+  S = next; blockSave = false; foods = foodIndex(S.customFoods); persist(); render(); syncRappels();
+  return true;
+}
+
+let notifState = null; // 'ok' | 'refus' | 'absent', connu après la première programmation
+
+// Reprogramme les notifications d'après les réglages ; message seulement quand on vient de les toucher.
+async function syncRappels(parle = false) {
+  try {
+    const r = await Rappels.programmer(S.rappels, { demander: parle });
+    const changed = r !== notifState; notifState = r;
+    if (changed && location.hash === '#reglages') render();
+    if (parle) toast(r === 'ok' ? 'Rappels programmés.' : r === 'refus' ? 'Notifications refusées : autorise-les pour Forge dans les paramètres Android.' : '');
+  } catch (err) { if (parle) toast(`Rappels : ${err.message || 'erreur'}.`); }
+}
+
+function restoreBanner() {
+  const prev = St.previousCopy(), n = prev ? Object.values(prev.state.days).filter(hasEntries).length : 0;
+  const copie = St.rescueSaved() ? ' Une copie brute est gardée à part.' : ' Le téléphone est plein : aucune copie brute n’a pu être faite, alors rien ne sera enregistré tant que tu n’as pas choisi.';
+  return `<div class="rappel alerte"><p><b>Sauvegarde illisible</b> · au démarrage, les données du téléphone étaient abîmées.${copie}${prev ? ` Dernière version saine : ${esc(dateLabel(prev.date).toLowerCase())}, ${n} jour${n > 1 ? 's' : ''} saisi${n > 1 ? 's' : ''}.` : ' Importe ta dernière sauvegarde (Réglages).'}</p>
+    <div class="actions">${prev ? '<button class="btn-primaire" data-action="restore-prev">Reprendre cette version</button>' : ''}<button class="btn-lien" data-action="restore-dismiss">Repartir de zéro</button></div></div>`;
+}
+
 function reminders() {
   if (viewDate !== St.today()) return [];
   const out = [];
@@ -283,6 +327,7 @@ function renderJour() {
   app.innerHTML = `
   <div class="head"><div><p class="legende">${t.cheat ? 'Jour de repas libre' : day.type === 'on' ? 'Jour de séance' : day.type === 'off' ? 'Jour de repos' : 'Type de jour à choisir'}</p><h1>${esc(dateLabel(viewDate))}</h1></div>
     <div class="daynav"><button data-action="day" data-d="-1" aria-label="Jour précédent">‹</button><button data-action="day" data-d="1" aria-label="Jour suivant">›</button></div></div>
+  ${S.restoreOffer ? restoreBanner() : ''}
   ${rem.length ? `<div class="rappel"><ul>${rem.map(([b, txt, btn]) => `<li><b>${esc(b)}</b> · ${esc(txt)}${btn ? ` ${btn}` : ''}</li>`).join('')}</ul></div>` : ''}
   <section class="card row between${day.type ? '' : ' alerte'}"><span>Séance ce matin ?</span>
     <div class="segment"><button class="${day.type === 'on' ? 'on' : ''}" data-action="set-type" data-type="on">Oui</button><button class="${day.type === 'off' ? 'on' : ''}" data-action="set-type" data-type="off">Non</button></div></section>
@@ -538,11 +583,11 @@ function renderCorps() {
     <button class="btn-primaire btn-plein" style="margin-top:12px" data-action="save-weight">Enregistrer la pesée</button>
     <p class="small muted">Import par capture d’écran lue par Claude : prévu en version 3.</p></section>
   <section class="card"><h3>Poids</h3>${lineChart(recent, avg)}
-    <table class="liste">${w.slice(-6).reverse().map((p) => `<tr><td>${esc(dateLabel(p.date))}</td><td class="num">${fmt(p.value, 1)} kg${p.fat ? ` · MG ${fmt(p.fat, 1)} %` : ''}${p.muscle ? ` · M ${fmt(p.muscle, 1)} %` : ''}</td><td><button class="x btn-lien" data-action="del-weight" data-date="${p.date}" aria-label="Supprimer">×</button></td></tr>`).join('')}</table></section>
+    <table class="liste">${w.slice(-6).reverse().map((p) => `<tr><td>${esc(dateLabel(p.date))}</td><td class="num">${fmt(p.value, 1)} kg${p.fat ? ` · MG ${fmt(p.fat, 1)} %` : ''}${p.muscle ? ` · M ${fmt(p.muscle, 1)} %` : ''}</td><td><button class="x btn-lien" data-action="del-weight" data-date="${esc(p.date)}" aria-label="Supprimer">×</button></td></tr>`).join('')}</table></section>
   <section class="card"><h3>Tour de taille</h3><p class="legende">Le lundi, à jeun, au nombril, ventre relâché.</p>
     ${first ? `<p class="num">${fmt(last.value, 1)} cm${waist.length > 1 ? ` · <span class="${last.value <= first.value ? '' : 'ecart'}">${last.value - first.value > 0 ? '+' : ''}${fmt(last.value - first.value, 1)} cm depuis le départ</span>` : ' · mesure de départ'}</p>` : '<p class="ecart small">Mesure de départ manquante.</p>'}
     <div class="row" style="margin-top:10px"><input type="date" id="t-date" value="${St.today()}" style="flex:1"><input id="t-cm" inputmode="decimal" placeholder="cm" style="width:90px"><button class="btn-primaire" data-action="save-waist">OK</button></div>
-    <table class="liste">${waist.slice(-6).reverse().map((p) => `<tr><td>${esc(dateLabel(p.date))}</td><td class="num">${fmt(p.value, 1)} cm</td><td><button class="x btn-lien" data-action="del-waist" data-date="${p.date}" aria-label="Supprimer">×</button></td></tr>`).join('')}</table></section>`;
+    <table class="liste">${waist.slice(-6).reverse().map((p) => `<tr><td>${esc(dateLabel(p.date))}</td><td class="num">${fmt(p.value, 1)} cm</td><td><button class="x btn-lien" data-action="del-waist" data-date="${esc(p.date)}" aria-label="Supprimer">×</button></td></tr>`).join('')}</table></section>`;
 }
 
 // ---------- Écran Bilan ----------
@@ -631,7 +676,7 @@ function renderBilan() {
       <div class="actions"><button class="btn-primaire" data-action="adj" data-ok="1" data-change="${a.prop.change}">Accepter</button><button data-action="adj" data-ok="0" data-change="${a.prop.change}">Refuser</button></div></section>`
     : `<section class="card"><h3>Recalage de la cible</h3><p class="small muted">${a.est ? 'Ta cible colle à tes résultats : aucun ajustement proposé cette semaine.' : `Il faut 14 journées complètes et au moins 4 pesées sur 4 semaines. Pour l’instant : ${a.complete.length} journées, ${a.weights.length} pesées.`}${S.profile.ajustement ? ` Ajustement en cours : ${S.profile.ajustement > 0 ? '+' : ''}${fmt(S.profile.ajustement)} kcal.` : ''}</p></section>`}
   <section class="card"><h3>Repas libre</h3><p class="legende">Un par semaine, prévu jusqu’à 7 jours avant. Par défaut, l’excédent est lissé sur les jours d’avant, jamais sur les protéines.</p>
-    ${upcoming.map((c) => `<div class="row between" style="margin-top:8px"><span>${esc(dateLabel(c.date))} · ${c.meal} · ~${fmt(c.kcal)} kcal</span><button class="btn-lien" data-action="del-cheat" data-date="${c.date}">Annuler</button></div>
+    ${upcoming.map((c) => `<div class="row between" style="margin-top:8px"><span>${esc(dateLabel(c.date))} · ${esc(c.meal)} · ~${fmt(c.kcal)} kcal</span><button class="btn-lien" data-action="del-cheat" data-date="${esc(c.date)}">Annuler</button></div>
       <p class="small muted">−${fmt(c.perDay)} kcal par jour sur ${c.days} jour${c.days > 1 ? 's' : ''} avant${c.after ? ` et ${c.after} jour${c.after > 1 ? 's' : ''} après` : ''}${c.uncovered ? ` · ${fmt(c.uncovered)} kcal non compensés` : ''}.</p>`).join('')}
     <div class="grille3" style="margin-top:10px">
       <div><label for="ch-date">Jour</label><input type="date" id="ch-date" min="${St.addDays(end, 1)}" max="${St.addDays(end, 7)}" value="${St.addDays(end, 6)}"></div>
@@ -686,9 +731,13 @@ function renderReglages() {
     <div class="grille2" style="margin-top:8px"><div><label for="api">Clé API</label><input id="api" type="password" autocomplete="off" data-apikey placeholder="${apiKey() ? '•••• enregistrée' : 'sk-ant-…'}"></div>
       <div><label for="p-budget">Budget du mois ($)</label><input id="p-budget" inputmode="decimal" data-budget value="${S.claudeBudget || 10}"></div></div>
     <p class="small muted">La clé reste uniquement sur ce téléphone et n’est pas incluse dans l’export. Elle se crée sur console.anthropic.com.</p></section>
-  <section class="card"><h3>Notifications</h3>
-    <p class="small muted">État : ${'Notification' in window ? esc({ granted: 'autorisées', denied: 'refusées', default: 'pas encore demandées' }[Notification.permission]) : 'non disponibles ici'}. Les rappels (séance, pesée, tour de taille, saisie du soir) s’affichent en haut de l’écran Jour. Les notifications programmées à heure fixe arrivent avec l’installation sur le téléphone.</p>
-    <button data-action="notif">Autoriser les notifications</button></section>
+  <section class="card"><h3>Rappels</h3>
+    ${Rappels.Notif ? `<p class="small muted">Notifications du téléphone, à heure fixe. Touche un rappel pour l’activer ou le couper.</p>
+    ${notifState === 'refus' ? '<p class="small ecart">Notifications non autorisées : les rappels ne sonneront pas.</p><button class="btn-primaire" data-action="rappel-allow">Autoriser les notifications</button>' : ''}
+    ${Rappels.RAPPELS.map((r) => { const c = S.rappels[r.key]; return `<div class="row between" style="margin-top:8px;gap:8px">
+      <button class="chip ${c.on ? 'on' : ''}" data-action="rappel-toggle" data-key="${r.key}">${esc(r.label)}</button>
+      <input type="time" data-rappel-heure="${r.key}" value="${esc(c.heure)}" ${c.on ? '' : 'disabled'} style="width:110px"></div>`; }).join('')}`
+    : '<p class="small muted">Les rappels à heure fixe (saisie du soir, tour de taille, sauvegarde, pesée) fonctionnent dans l’appli Android Forge, à partir de la version 1.3. Ici, les rappels s’affichent en haut de l’écran Jour.</p>'}</section>
   <details class="card"><summary>Crédits photos</summary>
     <p class="small muted">Photos des idées repas trouvées via Openverse, sous licences Creative Commons ou domaine public, recadrées. Merci aux photographes.</p>
     <ul class="credits">${IDEAS.filter((i) => PHOTOS[i.id]).map((i) => { const c = PHOTOS[i.id]; return `<li><b>${esc(i.name)}</b> : <a href="${esc(c.u)}" target="_blank" rel="noopener">${esc(c.t || 'photo')}</a>, ${esc(c.a)} · ${esc(c.l)}</li>`; }).join('')}</ul></details>
@@ -865,12 +914,25 @@ function addItem(mealId, item) {
   persist();
 }
 
-const num = (v) => { const x = parseFloat(String(v).replace(',', '.')); return Number.isFinite(x) ? x : null; };
+const num = E.parseNum;
 
 // ---------- Actions ----------
 
 const actions = {
   'day': (el) => { viewDate = St.addDays(viewDate, +el.dataset.d); render(); },
+  'restore-prev': () => {
+    const prev = St.previousCopy(); if (!prev) return;
+    const lost = lostDays(prev.state);
+    const msg = `Reprendre la version d’${dateLabel(prev.date).toLowerCase()} ?`
+      + (lost ? `\n⚠ ${plural(lost, 'jour')} saisi${lost > 1 ? 's' : ''} depuis ne s’y trouve${lost > 1 ? 'nt' : ''} pas.` : '')
+      + (blockSave ? '\nLes données abîmées seront gardées en copie si le téléphone a la place ; sinon, rien ne sera remplacé.' : '\nLe carnet actuel est gardé en copie sur le téléphone.');
+    if (!confirm(msg)) return;
+    delete prev.state.restoreOffer;
+    // Sauvegarde bloquée : le stockage contient encore les données abîmées brutes, c'est elles qu'on garde.
+    const copy = blockSave ? localStorage.getItem('carnet.v1') || '' : St.exportJson(S);
+    if (replaceState(prev.state, 'carnet.v1.avant-reprise', copy)) toast('Dernière version saine reprise.');
+  },
+  'restore-dismiss': () => { if (!confirm(St.rescueSaved() ? 'Repartir d’un carnet vide ? La copie brute reste gardée sur le téléphone.' : 'Repartir d’un carnet vide ? Aucune copie n’a pu être gardée : les anciennes données seront perdues.')) return; delete S.restoreOffer; blockSave = false; persist(); render(); },
   'set-type': (el) => { St.getDay(S, viewDate).type = el.dataset.type; persist(); render(); },
   'add-template': (el) => {
     const t = templateFor(el.dataset.meal);
@@ -1154,14 +1216,15 @@ const actions = {
     S.lastBackup = St.today(); persist(); render();
     toast(done ? 'Sauvegarde envoyée.' : 'Sauvegarde téléchargée (dossier Téléchargements).');
   },
-  'notif': async () => {
-    if (!('Notification' in window)) { toast('Notifications non disponibles dans ce navigateur.'); return; }
-    const r = await Notification.requestPermission();
-    toast(r === 'granted' ? 'Notifications autorisées.' : 'Notifications refusées.'); render();
+  'rappel-toggle': async (el) => {
+    const c = S.rappels[el.dataset.key]; c.on = !c.on; persist(); render();
+    await syncRappels(c.on);
   },
+  'rappel-allow': () => syncRappels(true),
+
   'reset': () => {
     if (!confirm('Effacer toutes les données de ce téléphone ? Exporte d’abord une sauvegarde : c’est irréversible.')) return;
-    localStorage.removeItem('carnet.v1'); S = St.load(); S.startDate = St.today(); persist(); render();
+    localStorage.removeItem('carnet.v1'); S = St.load(); S.startDate = St.today(); blockSave = false; persist(); render(); syncRappels();
   },
 };
 
@@ -1191,6 +1254,10 @@ document.addEventListener('keydown', (e) => {
 
 document.addEventListener('change', (e) => {
   const el = e.target;
+  if (el.dataset.rappelHeure) {
+    if (!/^\d{2}:\d{2}$/.test(el.value)) { render(); return; }
+    S.rappels[el.dataset.rappelHeure].heure = el.value; persist(); syncRappels(true); return;
+  }
   if (el.dataset.bind) {
     const day = St.getDay(S, viewDate);
     day[el.dataset.bind] = el.type === 'checkbox' ? el.checked : num(el.value);
@@ -1228,9 +1295,18 @@ document.addEventListener('change', (e) => {
   if (el.dataset.action === 'label-file' && el.files[0]) { if (!sheetCtx.view) sheetCtx.view = 'unknown'; doReadLabel(el.files[0]); return; }
   if (el.dataset.apikey !== undefined) { el.value.trim() ? localStorage.setItem('carnet.apikey', el.value.trim()) : localStorage.removeItem('carnet.apikey'); toast(el.value.trim() ? 'Clé enregistrée sur ce téléphone.' : 'Clé supprimée.'); render(); return; }
   if (el.dataset.action === 'import' && el.files[0]) {
-    el.files[0].text().then((txt) => {
-      try { S = St.importJson(txt); foods = foodIndex(S.customFoods); persist(); render(); toast('Sauvegarde importée.'); }
-      catch (err) { toast(err.message); }
+    const file = el.files[0]; el.value = '';
+    file.text().then((txt) => {
+      let next;
+      try { next = St.importJson(txt); foodIndex(next.customFoods); }
+      catch (err) { toast(err instanceof SyntaxError ? 'Ce fichier n’est pas une sauvegarde lisible.' : err.message); return; }
+      const dates = Object.keys(next.days).sort(), last = dates.at(-1);
+      const saisis = dates.filter((d) => hasEntries(next.days[d])), lost = lostDays(next);
+      const msg = `Remplacer le carnet par cette sauvegarde ?\n${plural(saisis.length, 'jour')} saisi${saisis.length > 1 ? 's' : ''}${saisis.length > 1 ? `, du ${dateLabel(saisis[0])} au ${dateLabel(saisis.at(-1))}` : saisis.length ? `, le ${dateLabel(saisis[0])}` : ''}.`
+        + (lost ? `\n⚠ ${plural(lost, 'jour')} saisi${lost > 1 ? 's' : ''} sur ce téléphone ne s’y trouve${lost > 1 ? 'nt' : ''} pas et ser${lost > 1 ? 'ont' : 'a'} perdu${lost > 1 ? 's' : ''}.` : '')
+        + '\nLe carnet actuel est gardé en copie sur le téléphone.';
+      if (!confirm(msg)) return;
+      if (replaceState(next, 'carnet.v1.avant-import')) toast('Sauvegarde importée.');
     });
   }
 });
@@ -1246,8 +1322,23 @@ function render() {
 }
 
 window.addEventListener('hashchange', () => { window.scrollTo(0, 0); render(); });
+
+// Appli restée ouverte en arrière-plan : après minuit, on revient sur le nouveau jour.
+let shownToday = St.today();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  syncRappels(); // retour des paramètres Android : l'autorisation a peut-être changé
+  const now = St.today();
+  if (now === shownToday) return;
+  const moved = viewDate === shownToday;
+  if (moved) viewDate = now;
+  shownToday = now;
+  if (moved && sheetCtx) { stopScan(); sheetCtx = null; renderSheet(); }
+  render();
+});
 persist();
 render();
+syncRappels();
 
 if (navigator.storage && navigator.storage.persist) {
   navigator.storage.persisted()
