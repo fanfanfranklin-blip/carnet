@@ -29,6 +29,28 @@ export function dailyTargets(p, dayType) {
   return { kcal, protein, fat, carbs };
 }
 
+// Bilan énergétique : déficit, maintien ou surplus par rapport à la dépense estimée du jour.
+// Maintien = métabolisme × activité + ajustements validés (recalage sur les pesées),
+// plus la séance entière les jours de séance (celle lue sur la montre si elle existe).
+export const MAINTIEN_BAND = 150;
+export function maintenance(p, dayType, seanceKcal = null) {
+  let kcal = bmr(p) * p.coefActivite + (p.ajustement || 0);
+  if (dayType === 'on') kcal += seanceKcal > 0 ? seanceKcal : p.sportKcal;
+  return round10(kcal);
+}
+const zoneOf = (delta, band) => (delta < -band ? 'deficit' : delta > band ? 'surplus' : 'maintien');
+export function energyZone(eaten, maint, band = MAINTIEN_BAND) {
+  const delta = Math.round(eaten - maint);
+  return { delta, zone: zoneOf(delta, band) };
+}
+// Semaine : somme des écarts au maintien des journées comptées ; la zone se lit sur l'écart moyen par jour.
+export const KCAL_PER_KG_FAT = 7700;
+export function weekBalance(days, band = MAINTIEN_BAND) {
+  if (!days.length) return null;
+  const total = days.reduce((s, d) => s + Math.round(d.eaten - d.maint), 0);
+  return { total, days: days.length, zone: zoneOf(total / days.length, band), kg: total / KCAL_PER_KG_FAT };
+}
+
 // Apports d'une quantité d'aliment.
 export function nutrients(food, grams) {
   const r = grams / 100;

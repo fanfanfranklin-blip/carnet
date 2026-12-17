@@ -328,6 +328,26 @@ test('Séance : renforcement ou HIIT de 20 min et plus, pas la marche', () => {
   eq(d?.['2026-12-17']?.minutes, 45, 'HIIT de 12 min ignoré');
 });
 
+// ---- Bilan énergétique : déficit, maintien, surplus ----
+test('Maintien jour de repos = 2 140 kcal (cible + déficit)', () => eq(Eng.maintenance(p, 'off'), 2140));
+test('Maintien jour de séance : séance entière ajoutée (2 440)', () => eq(Eng.maintenance(p, 'on'), 2440));
+test('Maintien jour de séance : kcal de la montre si connues', () => eq(Eng.maintenance(p, 'on', 380), 2520));
+test('Maintien : ajustement validé repris', () => eq(Eng.maintenance({ ...p, ajustement: -100 }, 'off'), 2040));
+test('Zones : déficit, maintien, surplus à ±150 kcal', () => {
+  eq(Eng.energyZone(1740, 2140).zone, 'deficit');
+  eq(Eng.energyZone(2290, 2140).zone, 'maintien', 'pile à +150');
+  eq(Eng.energyZone(2000, 2140).zone, 'maintien');
+  eq(Eng.energyZone(2400, 2140).zone, 'surplus');
+  eq(Eng.energyZone(2400, 2140).delta, 260);
+});
+test('Au-dessus de la cible mais sous le maintien : pas un surplus', () => eq(Eng.energyZone(2050, 2140).zone, 'maintien'));
+test('Semaine : un jour de surplus compensé par les autres', () => {
+  const w = Eng.weekBalance([{ eaten: 1750, maint: 2140 }, { eaten: 1800, maint: 2140 }, { eaten: 2900, maint: 2440 }]);
+  eq(w.total, -270); eq(w.zone, 'maintien', 'moyenne −90 par jour'); near(w.kg, -0.035, 0.001);
+  eq(Eng.weekBalance([{ eaten: 1750, maint: 2140 }, { eaten: 1800, maint: 2140 }]).zone, 'deficit');
+  eq(Eng.weekBalance([]), null);
+});
+
 const ok = results.filter((r) => r.ok).length;
 out.innerHTML = `<h1>${ok} / ${results.length} tests réussis</h1>` + results.map((r) =>
   `<p class="${r.ok ? 'ok' : 'ko'}">${r.ok ? 'OK' : 'ÉCHEC'} — ${r.name}${r.msg ? ' : ' + r.msg : ''}</p>`).join('');

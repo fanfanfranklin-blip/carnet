@@ -65,6 +65,28 @@ label { display: block; font-size: 12.5px; color: var(--second); margin-bottom: 
 .macro .barre i { display: block; height: 100%; background: var(--bistre); }
 .macro .barre i.trop { background: var(--sanguine); }
 
+/* Bilan énergétique : déficit (vert), maintien (bleu), surplus (ambre) */
+:root { --z-deficit: #7FA35B; --z-maintien: #6E98C4; --z-surplus: #D9A441; }
+.z-deficit { background: var(--z-deficit); } .z-maintien { background: var(--z-maintien); } .z-surplus { background: var(--z-surplus); }
+.z-txt-deficit { color: var(--z-deficit); } .z-txt-maintien { color: var(--z-maintien); } .z-txt-surplus { color: var(--z-surplus); }
+.bj-pastille { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%;
+  font-style: normal; font-weight: 700; font-size: 15px; color: var(--encre); flex: none; }
+.bj-pastille.grande { width: 42px; height: 42px; font-size: 20px; }
+.bj-pastille.vide { background: var(--ligne); color: var(--graphite); }
+.bj-pastille.encours { opacity: .55; }
+.bj-etat { font-family: var(--serif); font-size: 24px; line-height: 1.1; }
+.bj-jauge { position: relative; height: 46px; margin-top: 8px; }
+.bj-zones { position: absolute; left: 0; right: 0; top: 20px; display: flex; height: 12px; border-radius: 6px; overflow: hidden; }
+.bj-zones i { display: block; }
+.bj-objectif { position: absolute; top: 15px; bottom: 7px; width: 2px; background: var(--velin); transform: translateX(-1px); }
+.bj-objectif b { position: absolute; top: -15px; left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 400; color: var(--second); white-space: nowrap; }
+.bj-curseur { position: absolute; top: 15px; width: 22px; height: 22px; border-radius: 50%; background: var(--encre); border: 3px solid var(--velin); transform: translateX(-50%); }
+.bj-semaine { display: flex; gap: 4px; }
+.bj-jour { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11.5px; color: var(--second); min-width: 0; white-space: nowrap; }
+.bj-jour.actif .bj-pastille { outline: 2px solid var(--velin); outline-offset: 2px; }
+.bj-bilan { border-top: 1px solid var(--ligne); margin-top: 12px; padding-top: 10px; }
+.bj-total { font-family: var(--serif); font-size: 22px; margin-top: 2px; }
+
 /* Repas */
 .repas-tete { display: flex; justify-content: space-between; align-items: baseline; }
 .items { list-style: none; margin: 8px 0 0; padding: 0; }

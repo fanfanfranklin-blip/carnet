@@ -328,6 +328,60 @@ function ring(eaten, target) {
   </svg>`;
 }
 
+// ---------- Bilan énergétique : déficit, maintien ou surplus ----------
+
+const ZONES = { deficit: { label: 'Déficit', sym: '↓' }, maintien: { label: 'Maintien', sym: '=' }, surplus: { label: 'Surplus', sym: '↑' } };
+const maintFor = (date) => E.maintenance(S.profile, dayType(date), S.days[date]?.seance?.kcal);
+const signed = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${fmt(Math.abs(n))}`;
+const weekday = (date) => new Date(date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long' });
+// Journée comptée dans le bilan : saisie, et finie (aujourd'hui seulement une fois marqué complet).
+const counted = (d) => (d < St.today() || (d === St.today() && !!S.days[d]?.done)) && dayTotals(d).kcal > 0;
+
+function balanceCard(date) {
+  const eaten = dayTotals(date).kcal, m = maintFor(date), goal = targetsFor(date).kcal, band = E.MAINTIEN_BAND;
+  const lo = m - 1000, hi = m + 1000;
+  const pos = (v) => `${Math.min(100, Math.max(0, ((v - lo) / (hi - lo)) * 100))}%`;
+  const live = date === St.today() && !S.days[date]?.done;
+  const z = E.energyZone(eaten, m);
+  const why = z.zone === 'maintien' ? `Pile à ton maintien (${signed(z.delta)} kcal)`
+    : z.zone === 'deficit' ? `${fmt(-z.delta)} kcal sous ton maintien` : `${fmt(z.delta)} kcal au-dessus de ton maintien`;
+  const head = eaten ? `<div class="row"><i class="bj-pastille grande z-${z.zone}" aria-hidden="true">${ZONES[z.zone].sym}</i>
+      <div><div class="bj-etat">${live ? 'Pour l’instant : ' : ''}${ZONES[z.zone].label}</div><div class="small muted">${why}</div></div></div>`
+    : '<p class="small muted" style="margin:0">Rien de noté pour l’instant.</p>';
+  return `<section class="card"><div class="row between" style="margin-bottom:10px"><h3>Déficit ou surplus ?</h3><span class="small muted num">Maintien ${fmt(m)} kcal</span></div>
+    ${head}
+    <div class="bj-jauge"><div class="bj-zones"><i class="z-deficit" style="flex:${1000 - band}"></i><i class="z-maintien" style="flex:${2 * band}"></i><i class="z-surplus" style="flex:${1000 - band}"></i></div>
+      <span class="bj-objectif" style="left:${pos(goal)}"><b>objectif</b></span>
+      ${eaten ? `<span class="bj-curseur" style="left:${pos(eaten)}" aria-label="${fmt(eaten)} kcal mangées"></span>` : ''}</div>
+    <div class="row between small muted"><span>Déficit</span><span>Maintien</span><span>Surplus</span></div>
+    ${live && eaten ? '<p class="small muted" style="margin:8px 0 0">La journée n’est pas finie : le bilan bouge à chaque repas noté.</p>' : ''}</section>`;
+}
+
+function weekCard(end) {
+  const dates = Array.from({ length: 7 }, (_, i) => St.addDays(end, -6 + i));
+  const today = St.today();
+  const dots = dates.map((d) => {
+    const eaten = d <= today ? dayTotals(d).kcal : 0;
+    if (!eaten) return `<div class="bj-jour"><span>${shortDay(d)}</span><i class="bj-pastille vide" aria-hidden="true">·</i><span class="num">—</span></div>`;
+    const z = E.energyZone(eaten, maintFor(d));
+    const live = !counted(d);
+    return `<div class="bj-jour${d === end ? ' actif' : ''}"><span>${shortDay(d)}</span><i class="bj-pastille z-${z.zone}${live ? ' encours' : ''}" aria-label="${ZONES[z.zone].label}">${ZONES[z.zone].sym}</i><span class="num">${live ? 'en cours' : signed(z.delta)}</span></div>`;
+  }).join('');
+  const used = dates.filter(counted).map((d) => ({ d, eaten: dayTotals(d).kcal, maint: maintFor(d) }));
+  const wb = E.weekBalance(used);
+  let bilan = '<p class="small muted" style="margin:0">Pas encore de journée finie sur ces 7 jours.</p>';
+  if (wb) {
+    const surplusDays = used.filter((x) => E.energyZone(x.eaten, x.maint).zone === 'surplus');
+    const kg = Math.abs(wb.kg) >= 0.05 ? ` Environ ${fmt(Math.abs(wb.kg), 1)} kg de gras en ${wb.kg < 0 ? 'moins' : 'plus'}.` : '';
+    const msg = wb.zone === 'surplus' ? `Sur ces jours, tu as mangé plus que ce que tu as dépensé.${kg}`
+      : `${surplusDays.length === 1 ? `Ton surplus de ${weekday(surplusDays[0].d)} est déjà compensé par les autres jours. ` : surplusDays.length > 1 ? 'Tes jours en surplus sont déjà compensés par les autres. ' : ''}${wb.zone === 'deficit' ? `Tu restes en déficit.${kg}` : 'Sur ces jours, tu restes stable.'}`;
+    bilan = `<p class="legende" style="margin:0">Bilan sur ${plural(wb.days, 'jour')}</p>
+      <div class="bj-total z-txt-${wb.zone} num">${ZONES[wb.zone].label} : ${signed(wb.total)} kcal</div><p class="small muted" style="margin:2px 0 0">${msg}</p>`;
+  }
+  return `<section class="card"><div class="row between" style="margin-bottom:10px"><h3>Ma semaine</h3><span class="small muted">par rapport au maintien</span></div>
+    <div class="bj-semaine">${dots}</div><div class="bj-bilan">${bilan}</div></section>`;
+}
+
 function macroBar(label, val, target, unit = 'g', invert = false) {
   const pct = Math.min(100, (val / Math.max(1, target)) * 100);
   const trop = !invert && val > target * 1.08;
@@ -390,6 +444,8 @@ function renderJour() {
     ${t.smoothing ? `<div class="small muted">−${fmt(t.smoothing)} kcal : ${t.smoothingWhy}</div>` : ''}</div></div>
     ${macroBar('Protéines', tot.p, t.protein)}${macroBar('Glucides', tot.g, t.carbs)}${macroBar('Lipides', tot.l, t.fat)}${macroBar('Fibres', tot.f, 30, 'g', true)}
   </section>
+  ${balanceCard(viewDate)}
+  ${weekCard(viewDate)}
   ${meals}
   <section class="card"><h3>Ce soir</h3><p class="legende">${Montre.Health ? 'Lu sur ta Garmin via Health Connect.' : 'Lu sur la montre, chaque soir.'}</p>
     ${Montre.Health ? '<button class="btn-plein" style="margin-bottom:12px" data-action="montre">⌚ Remplir depuis la montre</button>' : ''}
@@ -759,6 +815,7 @@ function renderBilan() {
   const upcoming = S.cheats.filter((c) => c.date >= end).sort((x, y) => x.date.localeCompare(y.date));
   app.innerHTML = `
   <div class="head"><div><p class="legende">Phase 1 · sèche · semaine ${weekNum}</p><h1>Bilan</h1></div></div>
+  ${weekCard(end)}
   <section class="card"><h3>7 derniers jours</h3>${weekBars(week)}
     <div class="grille3 num" style="margin-top:8px">
       <div><div class="legende">Moyenne</div>${logged.length ? fmt(avgK) : '—'} kcal</div>
@@ -810,6 +867,7 @@ function renderReglages() {
     <div class="grille3" style="margin-top:10px">${field('age', 'Âge', 'numeric')}${field('taille', 'Taille (cm)', 'numeric')}${field('poids', 'Poids (kg)')}</div>
     <div class="grille3" style="margin-top:10px">${field('coefActivite', 'Coef. activité')}${field('deficit', 'Déficit (kcal)', 'numeric')}${field('proteinesParKg', 'Protéines g/kg')}</div>
     <p class="small muted" style="margin-top:10px">Cibles : <b class="num">${fmt(off.kcal)}</b> kcal jour de repos, <b class="num">${fmt(on.kcal)}</b> jour de séance · ${on.protein} g P · ${on.fat} g L · ${off.carbs}–${on.carbs} g G.</p>
+    <p class="small muted">Maintien estimé : <b class="num">${fmt(E.maintenance(p, 'off'))}</b> kcal jour de repos, <b class="num">${fmt(E.maintenance(p, 'on'))}</b> jour de séance (marge de ±${E.MAINTIEN_BAND} kcal).</p>
     <p class="small muted">Métabolisme de base (Mifflin-St Jeor) : ${fmt(E.bmr(p))} kcal. Changer ces valeurs change tes cibles : c’est toi qui décides.</p></section>
   <section class="card"><h3>Huile en spray</h3><p class="legende">Étalonnage : pèse le flacon, fais 10 pulvérisations, repèse.</p>
     <div class="grille2" style="margin-top:8px"><div><label for="p-spray">Grammes par pulvérisation</label><input id="p-spray" inputmode="decimal" data-prof="sprayGrams" value="${p.sprayGrams}"></div>
