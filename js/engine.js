@@ -62,7 +62,8 @@ export function mealQuotas(targets, dayType, fixed, p) {
 export function solveMeal(items, quota, foods, opts = {}) {
   const defaultProtein = opts.defaultProtein ?? 150;
   const defaultVeg = opts.defaultVeg ?? 200;
-  const res = items.map((i) => ({ ...i }));
+  // Le gras ajouté pour le plancher de lipides est repris à chaque calcul : jamais cumulé, retiré si le plancher baisse.
+  const res = items.map((i) => { const c = { ...i }; if (c.fatAdd) { c.grams = Math.max(0, c.grams - c.fatAdd); delete c.fatAdd; } return c; });
   const cat = (i) => foods[i.foodId].cat;
   const free = res.filter((i) => !i.locked);
   const veg = free.filter((i) => cat(i) === 'legume');
@@ -76,12 +77,31 @@ export function solveMeal(items, quota, foods, opts = {}) {
   starch.forEach((i) => { i.grams = 0; });
 
   const weights = starch.length === 2 ? [0.7, 0.3] : starch.map(() => 1 / starch.length);
-  for (let pass = 0; pass < 4; pass++) {
+  // Plancher de lipides : un aliment gras laissé en « Auto », sinon l'huile de cuisson (pulvérisations en plus).
+  // L'huile ne bouge que si tu en mets (0 pulvérisation = pas d'huile).
+  const fatSrc = quota.fatMin > 0 ? (free.filter((i) => !['legume', 'feculent'].includes(cat(i)) && foods[i.foodId].l >= 5)
+    .sort((a, b) => foods[b.foodId].l - foods[a.foodId].l)[0] || res.find((i) => i.sprays > 0)) : null;
+  const sprayG = (f) => opts.sprayGrams ?? f.unit?.grams ?? 0.6;
+  const fillStarch = () => {
     const nonStarch = sumItems(res.filter((i) => !starch.includes(i)), foods);
     const budget = Math.max(0, quota.kcal - nonStarch.kcal);
     starch.forEach((i, idx) => {
       i.grams = (budget * weights[idx]) / foods[i.foodId].k * 100;
     });
+  };
+  for (let pass = 0; pass < 6; pass++) {
+    fillStarch();
+    if (fatSrc) {
+      const t = sumItems(res, foods);
+      const goal = quota.fatMin + 1; // marge pour les arrondis
+      if (t.l < goal - 0.5) {
+        const f = foods[fatSrc.foodId], oil = fatSrc.sprays != null;
+        const base = fatSrc.grams - (fatSrc.fatAdd || 0);
+        let add = Math.min(oil ? 15 : 60, (fatSrc.fatAdd || 0) + (goal - t.l) / f.l * 100); // au plus 15 g d'huile ou 60 g d'aliment en plus
+        add = oil ? Math.ceil(add / sprayG(f)) * sprayG(f) : Math.ceil(add / 5) * 5;
+        fatSrc.fatAdd = Math.round(add * 10) / 10; fatSrc.grams = Math.round((base + add) * 10) / 10;
+      }
+    }
     const tot = sumItems(res, foods);
     if (tot.p < quota.protein && prot.length) {
       const missing = quota.protein - tot.p;
@@ -91,6 +111,7 @@ export function solveMeal(items, quota, foods, opts = {}) {
       });
     }
   }
+  fillStarch();
   free.forEach((i) => { i.grams = Math.max(0, round5(i.grams)); });
   const totals = sumItems(res, foods);
   return { items: res, totals, delta: totals.kcal - quota.kcal };
@@ -182,4 +203,18 @@ export function capReduction(minus, kcal, floor) {
 export function parseNum(v) {
   const x = parseFloat(String(v ?? '').replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'));
   return Number.isFinite(x) ? x : null;
+}
+
+// « Consommer les calories restantes » : ce que le repas doit apporter pour boucler la journée.
+// target = cible du jour ; eaten = tout ce qui est noté ou réservé hors de ce repas.
+export const REST_MIN = 250, REST_MAX = 1300;
+export function restQuota(target, eaten, p) {
+  const raw = Math.round(target.kcal - eaten.kcal);
+  const kcal = Math.min(REST_MAX, Math.max(REST_MIN, raw));
+  const fatFloor = Math.round(0.65 * p.poids); // ≈ 45 g pour 70 kg : minimum pour les hormones
+  return {
+    kcal, raw, clamped: raw < REST_MIN ? 'bas' : raw > REST_MAX ? 'haut' : null,
+    protein: Math.max(p.proteinesMinRepas, Math.round(target.protein - eaten.p)),
+    fatMin: Math.max(0, Math.round(fatFloor - eaten.l)),
+  };
 }

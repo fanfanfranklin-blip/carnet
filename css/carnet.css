@@ -158,3 +158,9 @@ details.card[open] summary { margin-bottom: 8px; }
 .rappel.alerte { flex-direction: column; align-items: stretch; border-style: solid; border-color: var(--sanguine); }
 .rappel.alerte p { margin: 0; }
 .rappel.alerte b { color: var(--sanguine); }
+
+/* Case « Consommer les calories restantes » */
+.case-reste { display: flex; align-items: center; gap: 10px; width: 100%; margin: 12px 0 4px; padding: 10px 12px; background: transparent; border: 1px solid var(--bord); border-radius: 10px; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.case-reste .boite { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border: 2px solid currentColor; border-radius: 5px; font-size: 13px; font-weight: 700; }
+.case-reste.on { border-color: var(--bistre); }
+.case-reste.on .boite { background: var(--bistre); border-color: var(--bistre); color: var(--encre); }

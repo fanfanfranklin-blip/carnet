@@ -215,6 +215,54 @@ test('Export : la récupération en attente n’est pas exportée', () => eq(JSO
 test('Import : une récupération en attente dans le fichier est ignorée', () => eq(St.importJson(bk({ restoreOffer: true })).restoreOffer, undefined));
 
 test('Import : heure de rappel illisible remplacée par celle de départ', () => eq(St.importJson(bk({ rappels: { soir: { on: true, heure: 'xx' } } })).rappels.soir.heure, R.DEFAULT_RAPPELS.soir.heure));
+// ---- Consommer les calories restantes ----
+const PROF = { ...DEFAULT_PROFILE, poids: 69.9 };
+test('Reste de la journée : calories, protéines et plancher de lipides', () => {
+  const q = Eng.restQuota?.({ kcal: 1740, protein: 140 }, { kcal: 940, p: 85, l: 30 }, PROF);
+  eq(q?.kcal, 800, 'kcal'); eq(q?.protein, 55, 'protéines'); eq(q?.fatMin, 15, 'lipides manquants (plancher 45 g)');
+});
+test('Reste trop petit : repas d’au moins 250 kcal, signalé', () => {
+  const q = Eng.restQuota?.({ kcal: 1740, protein: 140 }, { kcal: 1590, p: 130, l: 60 }, PROF);
+  eq(q?.kcal, 250, 'kcal'); eq(q?.clamped, 'bas'); eq(q?.fatMin, 0, 'plancher déjà atteint'); eq(q?.protein, 35, 'protéines minimum d’un repas');
+});
+test('Reste trop grand : repas plafonné à 1 300 kcal, signalé', () => {
+  const q = Eng.restQuota?.({ kcal: 1890, protein: 140 }, { kcal: 300, p: 20, l: 10 }, PROF);
+  eq(q?.kcal, 1300); eq(q?.clamped, 'haut');
+});
+test('Repas calé sur le reste : kcal pile, protéines et lipides atteints', () => {
+  const items = [{ foodId: 'poulet', grams: 0 }, { foodId: 'riz', grams: 0 }, { foodId: 'haricots_verts', grams: 0 },
+    { foodId: 'huile_olive', grams: 3, sprays: 5, locked: true }];
+  const r = solveMeal(items, { kcal: 800, protein: 55, fatMin: 15 }, foods);
+  const ok = Math.abs(r.totals.kcal - 800) <= 20 && r.totals.p >= 53 && r.totals.l >= 14.5;
+  eq(ok, true, `kcal ${Math.round(r.totals.kcal)}, P ${Math.round(r.totals.p)}, L ${Math.round(r.totals.l)}`);
+});
+test('Plancher de lipides : jamais plus de 15 g d’huile ajoutée', () => {
+  const items = [{ foodId: 'poulet', grams: 0 }, { foodId: 'riz', grams: 0 }, { foodId: 'huile_olive', grams: 3, sprays: 5, locked: true }];
+  const r = solveMeal(items, { kcal: 800, protein: 55, fatMin: 40 }, foods);
+  eq(r.items.find((i) => i.foodId === 'huile_olive').grams - 3 <= 15, true, 'au plus 15 g en plus des 3 g réglés');
+  eq(Math.abs(r.totals.kcal - 800) <= 20, true, 'kcal toujours pile');
+});
+test('Sans plancher de lipides, l’huile n’est pas touchée', () => {
+  const items = [{ foodId: 'poulet', grams: 0 }, { foodId: 'riz', grams: 0 }, { foodId: 'huile_olive', grams: 3, sprays: 5, locked: true }];
+  eq(solveMeal(items, { kcal: 600, protein: 40 }, foods).items.find((i) => i.foodId === 'huile_olive').sprays, 5);
+});
+
+const oilOf = (r) => r.items.find((i) => i.foodId === 'huile_olive');
+const meal = (oil) => [{ foodId: 'poulet', grams: 0 }, { foodId: 'riz', grams: 0 }, { foodId: 'huile_olive', grams: oil * 0.6, sprays: oil, locked: true }];
+test('Plancher de lipides retiré : l’huile revient au réglage', () => {
+  const r1 = solveMeal(meal(5), { kcal: 800, protein: 55, fatMin: 15 }, foods);
+  const r2 = solveMeal(r1.items, { kcal: 800, protein: 55 }, foods);
+  eq(oilOf(r2).grams, 3, 'grammes'); eq(oilOf(r2).sprays, 5, 'pulvérisations');
+});
+test('Plancher de lipides : le fromage ajouté est retiré quand le plancher baisse', () => {
+  const items = [{ foodId: 'poulet', grams: 0 }, { foodId: 'riz', grams: 0 }, { foodId: 'emmental', grams: 30 }];
+  const r1 = solveMeal(items, { kcal: 800, protein: 55, fatMin: 25 }, foods);
+  const r2 = solveMeal(r1.items, { kcal: 800, protein: 55 }, foods);
+  eq(r1.items[2].grams > 30, true, 'fromage augmenté'); eq(r2.items[2].grams, 30, 'puis remis');
+});
+test('Plancher de lipides : 0 pulvérisation choisie reste 0', () => eq(oilOf(solveMeal(meal(0), { kcal: 800, protein: 55, fatMin: 15 }, foods)).grams, 0));
+test('Plancher de lipides : une huile déjà généreuse n’est pas réduite', () => eq(oilOf(solveMeal(meal(30), { kcal: 800, protein: 55, fatMin: 5 }, foods)).grams >= 18, true));
+
 const ok = results.filter((r) => r.ok).length;
 out.innerHTML = `<h1>${ok} / ${results.length} tests réussis</h1>` + results.map((r) =>
   `<p class="${r.ok ? 'ok' : 'ko'}">${r.ok ? 'OK' : 'ÉCHEC'} — ${r.name}${r.msg ? ' : ' + r.msg : ''}</p>`).join('');

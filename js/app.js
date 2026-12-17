@@ -369,15 +369,42 @@ function composerState() {
   return S.draft;
 }
 
+// Tout ce qui compte hors du repas composé : ce qui est noté, plus les repas fixes prévus mais pas encore notés.
+function restOfDay(date, mealId) {
+  const day = St.getDay(S, date);
+  const items = [], reserved = [], keep = [];
+  const cheat = cheatOn(date), quotas = quotasFor(date);
+  for (const m of mealsOf(date)) {
+    if (m.id === mealId) continue;
+    const list = day.meals[m.id] || [];
+    if (list.length) items.push(...list);
+    else if (cheat && cheat.meal === m.id) keep.push({ label: `${m.label} (repas libre)`, kcal: cheat.kcal, p: cheat.kcal * 0.12 / 4, l: cheat.kcal * 0.35 / 9 });
+    else if (m.composable) keep.push({ label: m.label, kcal: quotas[m.id].kcal, p: quotas[m.id].protein, l: quotas[m.id].kcal * 0.25 / 9 });
+    else if (templateFor(m.id)) {
+      const tpl = templateFor(m.id).items;
+      items.push(...tpl);
+      reserved.push({ label: m.label, kcal: Math.round(E.sumItems(tpl, foods).kcal) });
+    }
+  }
+  // Repas libre ou grand repas pas encore notés : leur part est gardée.
+  const eaten = E.sumItems(items, foods);
+  for (const k of keep) { eaten.kcal += k.kcal; eaten.p += k.p; eaten.l += k.l; reserved.push({ label: k.label, kcal: Math.round(k.kcal) }); }
+  return { eaten, reserved };
+}
+
 function composerQuota(d) {
   const q = quotasFor(d.date)[d.meal];
+  if (d.rest && !q.cheat) {
+    const { eaten, reserved } = restOfDay(d.date, d.meal);
+    return { ...E.restQuota(targetsFor(d.date), eaten, S.profile), rest: true, reserved };
+  }
   return { kcal: q.propose ?? q.kcal, protein: q.protein, base: q.kcal, ecart: q.ecart, from: q.from, cheat: q.cheat };
 }
 
 function solveDraft() {
   const d = composerState();
   if (!d.items.length) return null;
-  const r = E.solveMeal(d.items, composerQuota(d), foods);
+  const r = E.solveMeal(d.items, composerQuota(d), foods, { sprayGrams: S.profile.sprayGrams });
   d.items = r.items;
   persist();
   return r;
@@ -401,7 +428,7 @@ function renderRepas() {
 function renderComposer() {
   const d = composerState();
   const quota = composerQuota(d);
-  const r = d.items.length ? E.solveMeal(d.items, quota, foods) : null;
+  const r = d.items.length ? E.solveMeal(d.items, quota, foods, { sprayGrams: S.profile.sprayGrams }) : null;
   if (r) d.items = r.items;
   const tot = r ? r.totals : { kcal: 0, p: 0, g: 0, l: 0 };
   const habit = habitualMeals(d.meal);
@@ -412,13 +439,14 @@ function renderComposer() {
     const raw = E.rawGrams(f, it.grams);
     const tag = CAT_TAG[f.cat] || CAT_TAG.autre;
     const extra = raw && f.ratio !== 1 && !it.sprays ? ` · ≈ ${fmt(raw)} g cru` : '';
+    const fatHint = it.fatAdd ? ` · <span class="ecart">+${it.sprays != null ? `${fmt(Math.round(it.fatAdd / S.profile.sprayGrams))} pulv.` : `${fmt(it.fatAdd)} g`} pour les lipides</span>` : '';
     const unitHint = !it.sprays && f.unit && f.unit.grams >= 20 && it.grams ? ` · ${fmt(it.grams / f.unit.grams, 1)} ${esc(f.unit.label)}` : '';
     const field = it.sprays != null
       ? `<input inputmode="numeric" aria-label="Pulvérisations" data-action="sprays" data-idx="${i}" value="${fmt(it.sprays)}"><span class="unite">pulv.</span>`
       : `<input inputmode="decimal" aria-label="Grammes" data-action="grams" data-idx="${i}" value="${fmt(it.grams)}"><span class="unite">g</span>`;
     return `<div class="ligne-c ${it.locked ? 'fixe' : ''}">
       <div class="lc-info"><div class="lc-nom">${esc(f.name.split(' (')[0])} <span class="tag" style="--tag:${tag[1]}">${tag[0]}</span></div>
-        <div class="small muted num">${fmt(n.kcal)} kcal · ${fmt(n.p)} g P${extra}${unitHint}</div></div>
+        <div class="small muted num">${fmt(n.kcal)} kcal · ${fmt(n.p)} g P${extra}${unitHint}${fatHint}</div></div>
       <div class="lc-ctrl">
         <div class="stepper"><button data-action="c-step" data-idx="${i}" data-dir="-1" aria-label="Moins">−</button>${field}<button data-action="c-step" data-idx="${i}" data-dir="1" aria-label="Plus">+</button></div>
         <button class="mode ${it.locked ? 'on' : ''}" data-action="lock" data-idx="${i}" aria-label="${it.locked ? 'Quantité fixée, toucher pour la laisser calculer' : 'Quantité calculée, toucher pour la fixer'}">${it.locked ? '🔒 Fixé' : 'Auto'}</button>
@@ -431,15 +459,23 @@ function renderComposer() {
   const barre = (val, max, etat) => `<div class="barre-c"><i class="${etat}" style="width:${Math.min(100, max ? (val / max) * 100 : 0)}%"></i></div>`;
   const kEtat = !r ? '' : kOk ? 'ok' : delta > 0 ? 'trop' : 'manque';
   const onlyOil = d.items.every((i) => i.foodId === 'huile_olive');
+  const restNote = !quota.rest ? '' : `<p class="small ${quota.clamped ? 'ecart' : 'muted'}">Calé sur le reste de ta journée : ${fmt(quota.raw)} kcal et ${fmt(quota.protein)} g de protéines${quota.fatMin ? `, au moins ${fmt(quota.fatMin)} g de lipides` : ''}.`
+    + (quota.reserved.length ? ` Place gardée pour ce qui n’est pas encore noté : ${quota.reserved.map((x) => `${esc(x.label)} ${fmt(x.kcal)} kcal`).join(', ')}.` : '')
+    + (quota.clamped === 'bas' ? ` Il reste moins de ${E.REST_MIN} kcal : repas minimum de ${E.REST_MIN} kcal, tu dépasses un peu.` : '')
+    + (quota.clamped === 'haut' ? ` Il reste plus de ${fmt(E.REST_MAX)} kcal : repas plafonné, as-tu tout noté ?` : '') + '</p>'
+    + (r && quota.fatMin && tot.l < quota.fatMin - 1 ? '<p class="small ecart">Lipides encore courts : ajoute un aliment gras (œuf, avocat, fromage, saumon, oléagineux).</p>' : '');
+  const restBox = quotasFor(d.date)[d.meal].cheat ? '' : `<button class="case-reste ${d.rest ? 'on' : ''}" role="checkbox" aria-checked="${!!d.rest}" data-action="c-rest"><span class="boite">${d.rest ? '✓' : ''}</span>Consommer les calories restantes</button>`;
   app.innerHTML = `${repasTabs()}
   <section class="card resume-c">
     <div class="row between"><div class="segment"><button class="${d.meal === 'midi' ? 'on' : ''}" data-action="c-meal" data-meal="midi">Midi</button><button class="${d.meal === 'soir' ? 'on' : ''}" data-action="c-meal" data-meal="soir">Soir</button></div>
       ${r && !onlyOil ? `<span class="etat ${kOk && pOk ? 'ok' : 'ecart'}">${kOk && pOk ? '✓ Repas calé' : !kOk ? `${delta > 0 ? '+' : ''}${fmt(delta)} kcal` : 'Protéines courtes'}</span>` : ''}</div>
+    ${restBox}
     <div class="jauge-c"><div class="row between"><span>Calories</span><span class="num"><b>${fmt(tot.kcal)}</b> / ${fmt(quota.kcal)} kcal</span></div>${barre(tot.kcal, quota.kcal, kEtat)}</div>
     <div class="jauge-c"><div class="row between"><span>Protéines</span><span class="num"><b>${fmt(tot.p)}</b> / ${fmt(quota.protein)} g</span></div>${barre(tot.p, quota.protein, !r ? '' : pOk ? 'ok' : 'manque')}</div>
     <div class="small muted num" style="margin-top:6px">Glucides ${fmt(tot.g)} g · Lipides ${fmt(tot.l)} g</div>
     ${quota.cheat ? '<p class="small">Repas libre prévu : quota élargi.</p>' : ''}
-    ${quota.ecart ? `<p class="small ecart">Calé sur ta journée : ${quota.from === 'midi' ? 'midi' : 'soir'} déjà noté ${quota.ecart > 0 ? '+' : ''}${fmt(quota.ecart)} kcal (quota de base ${fmt(quota.base)}).</p>` : ''}
+    ${restNote}
+    ${quota.ecart && !quota.rest ? `<p class="small ecart">Calé sur ta journée : ${quota.from === 'midi' ? 'midi' : 'soir'} déjà noté ${quota.ecart > 0 ? '+' : ''}${fmt(quota.ecart)} kcal (quota de base ${fmt(quota.base)}).</p>` : ''}
     ${r && !kOk && !onlyOil ? `<p class="small ecart">${delta > 0 ? 'Trop' : 'Pas assez'} : passe un aliment en « Auto » ou ajoute un féculent.</p>` : ''}
     ${r && !pOk && !onlyOil ? '<p class="small ecart">Ajoute ou augmente une protéine.</p>' : ''}
   </section>
@@ -1090,10 +1126,12 @@ const actions = {
     composerState().items = withOil(h.ids.map((id) => ({ foodId: id, grams: 0 })));
     persist(); render();
   },
+  'c-rest': () => { const d = composerState(); d.rest = !d.rest; persist(); render(); },
   'c-clear': () => { composerState().items = withOil([]); persist(); render(); },
   'c-remove': (el) => { const d = composerState(); d.items.splice(+el.dataset.idx, 1); persist(); render(); },
   'c-step': (el) => {
     const it = composerState().items[+el.dataset.idx]; const f = foods[it.foodId]; const dir = +el.dataset.dir;
+    delete it.fatAdd;
     if (it.sprays != null) { it.sprays = Math.max(0, it.sprays + dir); it.grams = it.sprays * S.profile.sprayGrams; }
     else {
       const step = f.unit && f.unit.grams >= 20 ? f.unit.grams : STEP[f.cat] || 10;
@@ -1280,14 +1318,14 @@ document.addEventListener('change', (e) => {
     const it = composerState().items[+el.dataset.idx];
     const v = num(el.value);
     if (v == null || v < 0) { render(); return; }
-    it.sprays = Math.round(v); it.grams = it.sprays * S.profile.sprayGrams; it.locked = true;
+    delete it.fatAdd; it.sprays = Math.round(v); it.grams = it.sprays * S.profile.sprayGrams; it.locked = true;
     persist(); render(); return;
   }
   if (el.dataset.action === 'grams') {
     const it = composerState().items[+el.dataset.idx];
     const v = num(el.value);
     if (v == null || v < 0) { render(); return; }
-    it.grams = v; it.locked = true;
+    delete it.fatAdd; it.grams = v; it.locked = true;
     if (it.sprays) it.sprays = Math.round(v / S.profile.sprayGrams);
     persist(); render(); return;
   }
