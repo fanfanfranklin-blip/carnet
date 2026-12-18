@@ -17,9 +17,32 @@ export function bmr({ sexe, age, taille, poids }) {
   return 10 * poids + 6.25 * taille - 5 * age + (sexe === 'F' ? -161 : 5);
 }
 
-// Cibles d'une journée : calories et macros.
-export function dailyTargets(p, dayType) {
-  let kcal = bmr(p) * p.coefActivite - p.deficit + (p.ajustement || 0);
+// Phases datées : la phase d'un jour est la dernière commencée à cette date (sans date : p.phase).
+export const PHASES = { seche: 'Sèche', maintien: 'Maintien', surplus: 'Surplus' };
+const byDebut = (a, b) => a.debut.localeCompare(b.debut);
+export function phaseAt(p, date) {
+  const past = date ? (p.phases || []).filter((x) => x.debut <= date) : [];
+  return past.sort(byDebut).at(-1) || { type: p.phase || 'seche', debut: null };
+}
+export const nextPhase = (p, date) => (p.phases || []).filter((x) => x.debut > date).sort(byDebut)[0] || null;
+// Écart à la maintenance : déficit en sèche, rien en maintien, surplus en prise.
+export const ecartPhase = (p, type) => (type === 'seche' ? p.deficit : type === 'surplus' ? -(p.surplus ?? 200) : 0);
+
+// Fin de sèche : tour de taille cible atteint, ou bloqué depuis 3 semaines alors que le poids moyen baisse encore.
+// poidsAt(date) : moyenne de poids sur 7 jours à cette date.
+export function finSeche(waist, cible, poidsAt) {
+  const w = [...waist].sort((a, b) => a.date.localeCompare(b.date)), last = w.at(-1);
+  if (!last) return null;
+  if (cible && last.value <= cible) return 'cible';
+  const old = w.filter((x) => toOrdinal(last.date) - toOrdinal(x.date) >= 21).at(-1);
+  const pOld = old && poidsAt(old.date), pNow = poidsAt(last.date);
+  if (old && old.value - last.value < 0.5 && pOld && pNow && pOld - pNow >= 0.5) return 'plateau';
+  return null;
+}
+
+// Cibles d'une journée : calories et macros, selon la phase du jour.
+export function dailyTargets(p, dayType, date) {
+  let kcal = bmr(p) * p.coefActivite - ecartPhase(p, phaseAt(p, date).type) + (p.ajustement || 0);
   if (dayType === 'on') kcal += p.sportKcal * p.partRendue;
   const plancher = p.sexe === 'F' ? 1200 : 1500;
   kcal = Math.max(plancher, round10(kcal));
@@ -222,9 +245,9 @@ export function waitAfterEcart(lastWeighDate, ecarts, days = WATER_DAYS) {
 }
 
 // Proposition d'ajustement de la cible : jamais appliquée sans validation.
-export function proposeAdjustment(p, estimate, currentAvgTarget) {
+export function proposeAdjustment(p, estimate, currentAvgTarget, date) {
   if (!estimate) return null;
-  const desired = estimate.tdee - p.deficit;
+  const desired = estimate.tdee - ecartPhase(p, phaseAt(p, date).type);
   let change = round10(desired - currentAvgTarget);
   change = Math.max(-150, Math.min(150, change));
   if (Math.abs(change) < 50) return null;

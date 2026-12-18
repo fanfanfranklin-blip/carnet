@@ -91,7 +91,7 @@ function ecartDates() {
   for (const [d, day] of Object.entries(S.days)) {
     if (d > today || ord(today) - ord(d) > 60) continue;
     const eaten = dayTotals(d).kcal;
-    if (eaten && E.isWaterEcart(eaten, E.dailyTargets(S.profile, dayType(d)).kcal)) out.add(d);
+    if (eaten && E.isWaterEcart(eaten, E.dailyTargets(S.profile, dayType(d), d).kcal)) out.add(d);
   }
   return [...out].sort();
 }
@@ -120,7 +120,7 @@ function reprisesOn(date) {
 
 function targetsFor(date, { withCheat = true } = {}) {
   const type = dayType(date);
-  const t = E.dailyTargets(S.profile, type);
+  const t = E.dailyTargets(S.profile, type, date);
   const fromCheat = smoothingOn(date), fromReprise = reprisesOn(date);
   let minus = fromCheat + fromReprise;
   if (minus) {
@@ -639,7 +639,7 @@ function renderIdees() {
 // Quantités d'une idée pour une portion, calculées sur un quota moyen.
 function ideaPortion(idea) {
   const p = S.profile;
-  const q = E.mealQuotas(E.dailyTargets(p, 'off'), 'off', fixedFor(viewDate), p).midi;
+  const q = E.mealQuotas(E.dailyTargets(p, 'off', viewDate), 'off', fixedFor(viewDate), p).midi;
   const items = [...idea.foods.map((id) => ({ foodId: id, grams: 0 })), ...(idea.fixed || []).map((x) => ({ ...x, locked: true }))];
   return E.solveMeal(items, q, foods).items;
 }
@@ -787,9 +787,12 @@ function analysis(ecarts = ecartDates()) {
   const est = E.estimateTdee(complete, weights, { exclude: E.waterDates(ecarts) });
   const avgTarget = complete.length ? complete.reduce((s, d) => s + targetsFor(d.date, { withCheat: false }).kcal, 0) / complete.length : 0;
   // Juste après un écart, la balance ment : pas de proposition tant que l'eau n'est pas repartie.
-  const wait = est && !est.fallback ? E.waitAfterEcart(weights.at(-1)?.date, ecarts) : null;
-  const prop = wait ? null : E.proposeAdjustment(S.profile, est, avgTarget);
-  return { complete, weights, est, prop, wait };
+  // Après un changement de phase, les cibles des 28 jours ne sont plus comparables : 14 jours de pause.
+  const ph = E.phaseAt(S.profile, end);
+  const phaseWait = ph.debut && ord(end) - ord(ph.debut) < 14 ? St.addDays(ph.debut, 14) : null;
+  const wait = phaseWait || (est && !est.fallback ? E.waitAfterEcart(weights.at(-1)?.date, ecarts) : null);
+  const prop = wait ? null : E.proposeAdjustment(S.profile, est, avgTarget, end);
+  return { complete, weights, est, prop, wait, phaseWait: !!phaseWait };
 }
 
 function verdict(week, avgK, avgP, avgT, target, wNow, wPrev, water = waterSet()) {
@@ -803,15 +806,42 @@ function verdict(week, avgK, avgP, avgT, target, wNow, wPrev, water = waterSet()
   if (lastW && water.has(lastW.date) && ord(St.today()) - ord(lastW.date) <= 3) {
     out.push(`Ta pesée ${dateWith(lastW.date, '', true)} suit un écart : si elle monte, c’est de l’eau (glycogène, sel), pas de la graisse. Elle est mise de côté et repart en 2 à 4 jours.`);
   }
-  if (wNow && wPrev) {
+  const ph = E.phaseAt(S.profile, St.today()).type;
+  if (wNow && wPrev && ph === 'surplus') {
     const diff = wNow - wPrev;
-    if (diff < -0.01 * wPrev) out.push(`Perte de ${fmt(-diff, 1)} kg en 7 jours : trop rapide, tu risques de perdre du muscle. Remonte un peu si ça continue.`);
+    if (diff > 0.4) out.push(`+${fmt(diff, 1)} kg en 7 jours : trop rapide, c’est surtout du gras. Enlève 100 kcal si ça continue.`);
+    else if (diff >= 0.1) out.push(`+${fmt(diff, 1)} kg sur la moyenne : bon rythme de prise. Cherche la progression aux séances.`);
+    else out.push('Le poids ne monte pas : le surplus est trop faible. Le recalage le corrigera à 14 jours.');
+  } else if (wNow && wPrev && ph === 'maintien') {
+    const diff = wNow - wPrev;
+    if (Math.abs(diff) <= 0.3) out.push('Poids stable : maintien réussi.');
+    else out.push(`${diff > 0 ? '+' : '−'}${fmt(Math.abs(diff), 1)} kg sur la moyenne : regarde le sel et les écarts avant de toucher à la cible.`);
+  } else if (wNow && wPrev) {
+    const diff = wNow - wPrev;
+    if (diff < -0.0075 * wPrev) out.push(`Perte de ${fmt(-diff, 1)} kg en 7 jours : trop rapide, tu risques de perdre du muscle. Remonte un peu si ça continue.`);
     else if (diff <= -0.2) out.push(`−${fmt(-diff, 1)} kg sur la moyenne de 7 jours : c’est le bon rythme. Continue exactement pareil.`);
     else if (diff > 0.3) out.push(`+${fmt(diff, 1)} kg sur la moyenne : regarde d’abord le sel et les glucides de la veille avant de paniquer, puis les oublis de saisie.`);
     else out.push('Poids stable sur la semaine. Une semaine ne suffit pas pour juger : le recalage tranchera à 14 jours.');
   }
   if (!out.length) out.push('Pas encore assez de données pour un verdict. Saisis tes repas et tes pesées, je te dirai la vérité dimanche.');
   return out;
+}
+
+// Objectif de sèche : reste à perdre, et signal de fin (cible atteinte ou tour de taille bloqué).
+function objectifCard(end, wNow, water) {
+  const p = S.profile;
+  if (E.phaseAt(p, end).type !== 'seche') return '';
+  const tNow = [...S.waist].sort((a, b) => a.date.localeCompare(b.date)).at(-1)?.value;
+  const fin = E.finSeche(S.waist, p.tourDeTailleCible, (d) => weightAvgAround(d, water));
+  const nx = E.nextPhase(p, end), left = nx ? ord(nx.debut) - ord(end) : null;
+  const reste = (now, cible, u) => (now && cible ? `${fmt(now, 1)} → ${fmt(cible, 1)} ${u} · reste ${fmt(Math.max(0, now - cible), 1)}` : '—');
+  const msg = fin === 'cible' ? 'Tour de taille cible atteint : la sèche est finie. 2 semaines de maintien, puis le surplus.'
+    : fin === 'plateau' ? 'Tour de taille bloqué depuis 3 semaines alors que le poids baisse : tu perds du muscle ou tu es au bout. Termine la sèche.' : null;
+  return `<section class="card ${msg ? 'alerte' : ''}"><h3>Objectif</h3>
+    <div class="grille2 num"><div><div class="legende">Tour de taille</div>${reste(tNow, p.tourDeTailleCible, 'cm')}</div>
+      <div><div class="legende">Poids moyen</div>${reste(wNow, p.poidsCible, 'kg')}</div></div>
+    ${msg ? `<p>${msg}</p><div class="actions"><button class="btn-primaire" data-action="fin-seche">Terminer la sèche</button></div>`
+      : left != null && left <= 7 ? `<p class="small muted">Fin de sèche dans ${left} jour${left > 1 ? 's' : ''} : Forge passera seul en ${E.PHASES[nx.type].toLowerCase()}.</p>` : ''}</section>`;
 }
 
 function renderBilan() {
@@ -827,10 +857,12 @@ function renderBilan() {
   const sessions = week.filter((d) => S.days[d]?.type === 'on').length;
   const a = analysis(ecarts);
   const decidedRecently = S.adjustments.some((x) => ord(end) - ord(x.date) < 7);
-  const weekNum = Math.floor((ord(end) - ord(S.startDate)) / 7) + 1;
+  const ph = E.phaseAt(S.profile, end), nx = E.nextPhase(S.profile, end);
+  const weekNum = Math.floor((ord(end) - ord(ph.debut || S.startDate)) / 7) + 1;
   const upcoming = S.cheats.filter((c) => c.date >= end).sort((x, y) => x.date.localeCompare(y.date));
   app.innerHTML = `
-  <div class="head"><div><p class="legende">Phase 1 · sèche · semaine ${weekNum}</p><h1>Bilan</h1></div></div>
+  <div class="head"><div><p class="legende">${E.PHASES[ph.type]} · semaine ${weekNum}${nx ? ` · ${E.PHASES[nx.type].toLowerCase()} ${esc(dateWith(nx.debut, 'le'))}` : ''}</p><h1>Bilan</h1></div></div>
+  ${objectifCard(end, wNow, water)}
   ${weekCard(end)}
   <section class="card"><h3>7 derniers jours</h3>${weekBars(week)}
     <div class="grille3 num" style="margin-top:8px">
@@ -847,7 +879,7 @@ function renderBilan() {
       <p>Sur ${a.complete.length} journées complètes, tu as mangé en moyenne ${fmt(a.est.avgIntake)} kcal et ton poids a bougé de ${a.est.kgPerWeek > 0 ? '+' : ''}${fmt(a.est.kgPerWeek, 2)} kg par semaine${a.est.excluded ? ` (${a.est.excluded} pesée${a.est.excluded > 1 ? 's' : ''} d’après un écart mise${a.est.excluded > 1 ? 's' : ''} de côté)` : ''}${a.est.fallback ? ' (peu de pesées hors écart : toutes comptées, avec un calcul qui amortit les pics)' : ''}. Ta vraie dépense est donc d’environ ${fmt(a.prop.tdee)} kcal.</p>
       <p><b>Je propose ${a.prop.change > 0 ? '+' : ''}${fmt(a.prop.change)} kcal par jour</b> sur ta cible. Rien ne change sans ton accord.</p>
       <div class="actions"><button class="btn-primaire" data-action="adj" data-ok="1" data-change="${a.prop.change}">Accepter</button><button data-action="adj" data-ok="0" data-change="${a.prop.change}">Refuser</button></div></section>`
-    : `<section class="card"><h3>Recalage de la cible</h3><p class="small muted">${a.wait ? `Recalage en pause jusqu’${dateWith(a.wait, 'au') === 'demain' ? 'à demain' : esc(dateWith(a.wait, 'au'))} : on attend que l’eau de ton dernier écart reparte avant de lire la balance.` : a.est ? `Ta cible colle à tes résultats : aucun ajustement proposé cette semaine.${a.est.excluded ? ` ${a.est.excluded} pesée${a.est.excluded > 1 ? 's' : ''} d’après un écart mise${a.est.excluded > 1 ? 's' : ''} de côté.` : ''}` : `Il faut 14 journées complètes et au moins 4 pesées sur 4 semaines. Pour l’instant : ${a.complete.length} journées, ${a.weights.length} pesées.`}${a.est?.fallback ? ' Peu de pesées hors écart : toutes comptées, avec un calcul qui amortit les pics.' : ''}${S.profile.ajustement ? ` Ajustement en cours : ${S.profile.ajustement > 0 ? '+' : ''}${fmt(S.profile.ajustement)} kcal.` : ''}</p></section>`}
+    : `<section class="card"><h3>Recalage de la cible</h3><p class="small muted">${a.wait ? `Recalage en pause jusqu’${dateWith(a.wait, 'au') === 'demain' ? 'à demain' : esc(dateWith(a.wait, 'au'))} : ${a.phaseWait ? 'la phase vient de changer, les 28 derniers jours ne suivaient pas la même cible.' : 'on attend que l’eau de ton dernier écart reparte avant de lire la balance.'}` : a.est ? `Ta cible colle à tes résultats : aucun ajustement proposé cette semaine.${a.est.excluded ? ` ${a.est.excluded} pesée${a.est.excluded > 1 ? 's' : ''} d’après un écart mise${a.est.excluded > 1 ? 's' : ''} de côté.` : ''}` : `Il faut 14 journées complètes et au moins 4 pesées sur 4 semaines. Pour l’instant : ${a.complete.length} journées, ${a.weights.length} pesées.`}${a.est?.fallback ? ' Peu de pesées hors écart : toutes comptées, avec un calcul qui amortit les pics.' : ''}${S.profile.ajustement ? ` Ajustement en cours : ${S.profile.ajustement > 0 ? '+' : ''}${fmt(S.profile.ajustement)} kcal.` : ''}</p></section>`}
   <section class="card"><h3>Repas libre</h3><p class="legende">Un par semaine, prévu jusqu’à 7 jours avant. Par défaut, l’excédent est lissé sur les jours d’avant, jamais sur les protéines.</p>
     ${upcoming.map((c) => `<div class="row between" style="margin-top:8px"><span>${esc(dateLabel(c.date))} · ${esc(c.meal)} · ~${fmt(c.kcal)} kcal</span><button class="btn-lien" data-action="del-cheat" data-date="${esc(c.date)}">Annuler</button></div>
       <p class="small muted">−${fmt(c.perDay)} kcal par jour sur ${c.days} jour${c.days > 1 ? 's' : ''} avant${c.after ? ` et ${c.after} jour${c.after > 1 ? 's' : ''} après` : ''}${c.uncovered ? ` · ${fmt(c.uncovered)} kcal non compensés` : ''}.</p>`).join('')}
@@ -875,16 +907,22 @@ function renderBilan() {
 
 function renderReglages() {
   const p = S.profile;
-  const on = E.dailyTargets(p, 'on'), off = E.dailyTargets(p, 'off');
+  const now = St.today(), ph = E.phaseAt(p, now);
+  const on = E.dailyTargets(p, 'on', now), off = E.dailyTargets(p, 'off', now);
+  const phases = [...(p.phases || [])].sort((a, b) => a.debut.localeCompare(b.debut));
   const field = (k, label, mode = 'decimal') => `<div><label for="p-${k}">${label}</label><input id="p-${k}" inputmode="${mode}" data-prof="${k}" value="${p[k]}"></div>`;
   app.innerHTML = `
   <div class="head"><div><p class="legende">Profil, sauvegarde, rappels</p><h1>Réglages</h1></div></div>
   <section class="card"><h3>Profil</h3>
     <div class="grille3" style="margin-top:10px">${field('age', 'Âge', 'numeric')}${field('taille', 'Taille (cm)', 'numeric')}${field('poids', 'Poids (kg)')}</div>
-    <div class="grille3" style="margin-top:10px">${field('coefActivite', 'Coef. activité')}${field('deficit', 'Déficit (kcal)', 'numeric')}${field('proteinesParKg', 'Protéines g/kg')}</div>
-    <p class="small muted" style="margin-top:10px">Cibles : <b class="num">${fmt(off.kcal)}</b> kcal jour de repos, <b class="num">${fmt(on.kcal)}</b> jour de séance · ${on.protein} g P · ${on.fat} g L · ${off.carbs}–${on.carbs} g G.</p>
+    <div class="grille3" style="margin-top:10px">${field('coefActivite', 'Coef. activité')}${field('deficit', 'Déficit sèche (kcal)', 'numeric')}${field('proteinesParKg', 'Protéines g/kg')}</div>
+    <p class="small muted" style="margin-top:10px">Cibles (${E.PHASES[ph.type].toLowerCase()}) : <b class="num">${fmt(off.kcal)}</b> kcal jour de repos, <b class="num">${fmt(on.kcal)}</b> jour de séance · ${on.protein} g P · ${on.fat} g L · ${off.carbs}–${on.carbs} g G.</p>
     <p class="small muted">Maintien estimé : <b class="num">${fmt(E.maintenance(p, 'off'))}</b> kcal jour de repos, <b class="num">${fmt(E.maintenance(p, 'on'))}</b> jour de séance (marge de ±${E.MAINTIEN_BAND} kcal).</p>
     <p class="small muted">Métabolisme de base (Mifflin-St Jeor) : ${fmt(E.bmr(p))} kcal. Changer ces valeurs change tes cibles : c’est toi qui décides.</p></section>
+  <section class="card"><h3>Phases et objectif</h3><p class="legende">Forge change de cibles tout seul à chaque date.</p>
+    ${phases.map((x) => `<div class="row between" style="padding:6px 0;border-top:1px solid var(--ligne)"><span>${esc(dateLabel(x.debut))} · ${E.PHASES[x.type]}${x.debut === ph.debut ? ' <b>· en cours</b>' : ''}</span><button class="x btn-lien" data-action="del-phase" data-debut="${esc(x.debut)}">✕</button></div>`).join('')}
+    <div class="row" style="margin-top:10px"><input type="date" id="ph-date" value="${now}" style="flex:1"><select id="ph-type">${Object.entries(E.PHASES).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select><button class="btn-primaire" data-action="add-phase">Ajouter</button></div>
+    <div class="grille3" style="margin-top:10px">${field('tourDeTailleCible', 'Taille cible (cm)')}${field('poidsCible', 'Poids cible (kg)')}${field('surplus', 'Surplus (kcal)', 'numeric')}</div></section>
   <section class="card"><h3>Huile en spray</h3><p class="legende">Étalonnage : pèse le flacon, fais 10 pulvérisations, repèse.</p>
     <div class="grille2" style="margin-top:8px"><div><label for="p-spray">Grammes par pulvérisation</label><input id="p-spray" inputmode="decimal" data-prof="sprayGrams" value="${p.sprayGrams}"></div>
       <div><label for="p-huile">Pulvérisations par repas composé</label><input id="p-huile" inputmode="numeric" data-prof0="huileRepas" value="${p.huileRepas ?? 5}"></div></div>
@@ -1309,6 +1347,18 @@ const actions = {
     S.waist = S.waist.filter((w) => w.date !== date);
     S.waist.push({ date, value: v });
     persist(); render(); toast('Tour de taille enregistré.');
+  },
+  'add-phase': () => {
+    const debut = document.getElementById('ph-date').value, type = document.getElementById('ph-type').value;
+    if (!debut || !E.PHASES[type]) { toast('Phase invalide.'); return; }
+    S.profile.phases = [...(S.profile.phases || []).filter((x) => x.debut !== debut), { debut, type }];
+    persist(); render(); toast(`${E.PHASES[type]} à partir ${dateWith(debut, 'du', true)}.`);
+  },
+  'del-phase': (el) => { S.profile.phases = (S.profile.phases || []).filter((x) => x.debut !== el.dataset.debut); persist(); render(); },
+  'fin-seche': () => {
+    const t = St.today();
+    S.profile.phases = [...(S.profile.phases || []).filter((x) => x.debut < t), { debut: t, type: 'maintien' }, { debut: St.addDays(t, 14), type: 'surplus' }];
+    persist(); render(); toast('Sèche terminée : maintien 2 semaines, puis surplus.');
   },
   'del-waist': (el) => { S.waist = S.waist.filter((w) => w.date !== el.dataset.date); persist(); render(); },
   'adj': (el) => {

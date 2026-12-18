@@ -7,7 +7,8 @@ export const DEFAULT_PROFILE = {
   // Recalé sur 6 mois de pesées Basic-Fit (juin à décembre 2026) : poids stable à 69,9 kg,
   // donc maintenance réelle ≈ 2 150 kcal, plus bas que la formule avec 1,5 (perte de 30 kg en un an).
   coefActivite: 1.35,
-  deficit: 400,           // phase 1 : sèche
+  deficit: 400,           // en sèche
+  surplus: 200,           // en prise, surtout des glucides
   sportKcal: 300,         // une séance de callisthénie
   partRendue: 0.5,        // 50 % des calories de sport rendues
   proteinesParKg: 2.0,    // sèche chez un pratiquant déjà sec : protège le muscle
@@ -18,8 +19,16 @@ export const DEFAULT_PROFILE = {
   ajustement: 0,          // ajustements validés dans les bilans
   sprayGrams: 0.6,
   huileRepas: 5,          // pulvérisations ajoutées d'office à chaque repas composé
-  tourDeTailleCible: null,
+  tourDeTailleCible: 78.5,
+  poidsCible: 65,
   phase: 'seche',
+  // Plan du 18/12/2026 : maintien pendant les fêtes, sèche jusqu'à ~11 %, maintien, puis surplus.
+  phases: [
+    { debut: '2026-12-18', type: 'maintien' },
+    { debut: '2027-01-04', type: 'seche' },
+    { debut: '2027-03-15', type: 'maintien' },
+    { debut: '2027-03-29', type: 'surplus' },
+  ],
 };
 
 export const DEFAULT_TEMPLATES = [
@@ -37,7 +46,8 @@ export const DEFAULT_TEMPLATES = [
 
 const KEY = 'carnet.v1';
 
-export const PROFILE_VERSION = 2;
+export const PROFILE_VERSION = 3;
+// v3 (18/12/2026) : phases datées et objectif de fin de sèche.
 // v2 (15/12/2026) : moins de protéines au petit-déj et au goûter, à sa demande.
 export const TEMPLATES_VERSION = 2;
 
@@ -90,11 +100,16 @@ function normalize(data) {
     return [k, { on: typeof c.on === 'boolean' ? c.on : v.on, heure: /^\d{2}:\d{2}$/.test(c.heure) ? c.heure : v.heure }];
   }));
   // Migration : si le profil est encore celui de départ, on applique le recalage.
-  if ((data.profileVersion || 1) < PROFILE_VERSION) {
+  if ((data.profileVersion || 1) < 2) {
     const untouched = Object.entries(PROFILE_V1).every(([k, v]) => data.profile?.[k] === v);
     if (untouched) for (const k of Object.keys(PROFILE_V1)) state.profile[k] = DEFAULT_PROFILE[k];
     state.profileVersion = PROFILE_VERSION;
   }
+  if ((data.profileVersion || 1) < 3) {
+    if (state.profile.tourDeTailleCible == null) state.profile.tourDeTailleCible = DEFAULT_PROFILE.tourDeTailleCible;
+    state.profileVersion = PROFILE_VERSION;
+  }
+  if (!Array.isArray(state.profile.phases)) state.profile.phases = structuredClone(DEFAULT_PROFILE.phases);
   // Migration : nouveaux petit-déj et goûter types, demandés explicitement.
   if ((data.templatesVersion || 1) < TEMPLATES_VERSION) {
     for (const id of ['pdj', 'gouter']) {

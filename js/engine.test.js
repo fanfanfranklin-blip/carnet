@@ -348,6 +348,28 @@ test('Semaine : un jour de surplus compensé par les autres', () => {
   eq(Eng.weekBalance([]), null);
 });
 
+test('Phases : maintien, sèche, surplus selon la date', () => {
+  const q = { ...p, ajustement: 0, deficit: 400, surplus: 200 };
+  eq(Eng.phaseAt(q, '2026-12-25').type, 'maintien');
+  eq(Eng.phaseAt(q, '2027-01-04').type, 'seche');
+  eq(Eng.phaseAt(q, '2027-04-01').type, 'surplus');
+  eq(Eng.phaseAt(q, '2026-01-01').type, 'seche', 'avant le plan : phase par défaut');
+  eq(Eng.nextPhase(q, '2027-01-10').debut, '2027-03-15');
+  eq(dailyTargets(q, 'off', '2026-12-25').kcal - dailyTargets(q, 'off', '2027-01-10').kcal, 400);
+  eq(dailyTargets(q, 'off', '2027-04-01').kcal - dailyTargets(q, 'off', '2026-12-25').kcal, 200);
+  eq(dailyTargets(q, 'off').kcal, 1740, 'sans date : inchangé');
+});
+
+test('Fin de sèche : cible atteinte ou tour de taille bloqué', () => {
+  const flat = () => 68;
+  eq(Eng.finSeche([], 78.5, flat), null);
+  eq(Eng.finSeche([{ date: '2027-02-01', value: 78.4 }], 78.5, flat), 'cible');
+  const w = [{ date: '2027-02-01', value: 80.2 }, { date: '2027-02-22', value: 80 }];
+  eq(Eng.finSeche(w, 78.5, (d) => (d === '2027-02-01' ? 67.5 : 66.8)), 'plateau');
+  eq(Eng.finSeche(w, 78.5, flat), null, 'poids stable aussi : pas de plateau');
+  eq(Eng.finSeche([{ date: '2027-02-01', value: 82 }, { date: '2027-02-22', value: 80 }], 78.5, (d) => (d === '2027-02-01' ? 67.5 : 66.8)), null);
+});
+
 const ok = results.filter((r) => r.ok).length;
 out.innerHTML = `<h1>${ok} / ${results.length} tests réussis</h1>` + results.map((r) =>
   `<p class="${r.ok ? 'ok' : 'ko'}">${r.ok ? 'OK' : 'ÉCHEC'} — ${r.name}${r.msg ? ' : ' + r.msg : ''}</p>`).join('');
