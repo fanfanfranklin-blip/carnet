@@ -204,7 +204,7 @@ function favorites(mealId, date) {
   }
   for (const id of S.favPinned || []) score[id] = (score[id] || 0) + 1000;
   if (mealId === 'extra' && !score.coca_zero) score.coca_zero = 0.5;
-  return Object.entries(score).filter(([id]) => foods[id] && !(S.favHidden || []).includes(id))
+  return Object.entries(score).filter(([id]) => foods[id] && (foods[id].cat !== 'cheat' || id === 'cheat_meal') && !(S.favHidden || []).includes(id))
     .sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id]) => foods[id]);
 }
 
@@ -393,7 +393,7 @@ function itemLine(it, mealId, idx) {
   const f = foods[it.foodId];
   if (!f) return '';
   const n = E.nutrients(f, it.grams);
-  const qty = it.sprays ? `${it.sprays} pulv.` : `${fmt(it.grams)} g`;
+  const qty = it.sprays ? `${it.sprays} pulv.` : f.cat === 'cheat' ? (it.grams === 100 ? 'repas' : `${fmt(it.grams / 100, 1)} repas`) : `${fmt(it.grams)} g`;
   return `<li><span class="nom">${esc(f.name)}</span><span class="num muted">${qty}</span><span class="num">${fmt(n.kcal)}</span>
     <button class="x" data-action="remove-item" data-meal="${mealId}" data-idx="${idx}" aria-label="Retirer">×</button></li>`;
 }
@@ -470,9 +470,9 @@ function withOil(items) {
 
 const CAT_TAG = {
   proteine: ['Protéine', '#F08A45'], feculent: ['Féculent', '#D9B27C'], legume: ['Légume', '#8DB77A'],
-  gras: ['Gras', '#E0C35A'], laitier: ['Laitier', '#A9C4D9'], fruit: ['Fruit', '#D98AA0'], boisson: ['Boisson', '#8A8279'], autre: ['Autre', '#8A8279'],
+  gras: ['Gras', '#E0C35A'], laitier: ['Laitier', '#A9C4D9'], fruit: ['Fruit', '#D98AA0'], boisson: ['Boisson', '#8A8279'], autre: ['Autre', '#8A8279'], cheat: ['Cheat meal', '#D9A441'],
 };
-const STEP = { proteine: 10, feculent: 10, legume: 25, laitier: 10, fruit: 10, gras: 5, boisson: 50, autre: 5 };
+const STEP = { proteine: 10, feculent: 10, legume: 25, laitier: 10, fruit: 10, gras: 5, boisson: 50, autre: 5, cheat: 100 };
 
 function composerState() {
   if (!S.draft || S.draft.date !== viewDate) S.draft = { date: viewDate, meal: S.draft?.meal || 'midi', items: withOil([]) };
@@ -990,6 +990,16 @@ function renderScanViews() {
         <p class="small muted">Claude lit le tableau des valeurs (≈ 1 centime). Tu vérifies avant d’enregistrer.</p>
         <button class="btn-plein" data-action="manual-form">Saisir l’étiquette à la main</button></div>`;
   }
+  if (c.view === 'cheat') {
+    const d = c.draft;
+    const fld = (k, label) => `<div><label for="cm-${k}">${label}</label><input id="cm-${k}" inputmode="decimal" data-pf="${k}" value="${d[k] ?? ''}"></div>`;
+    return `${head('Cheat meal')}
+      <p class="small muted" style="margin-top:4px">Le repas entier en une ligne. Décris-le à Claude : il te donne les calories et les macros.</p>
+      <div style="margin-top:8px"><label for="cm-name">Nom</label><input id="cm-name" data-pf="name" value="${esc(d.name || '')}"></div>
+      <p class="legende" style="margin:10px 0 4px">Pour le repas entier</p>
+      <div class="grille2">${fld('k', 'kcal')}${fld('p', 'Protéines (g)')}${fld('g', 'Glucides (g)')}${fld('l', 'Lipides (g)')}</div>
+      <button class="btn-primaire btn-plein" style="margin-top:12px" data-action="cheat-save">Ajouter au repas</button>`;
+  }
   if (c.view === 'reading') return `${head('Lecture de l’étiquette')}<p class="legende" style="margin-top:12px">Claude lit le tableau nutritionnel…</p>`;
   if (c.view === 'product') {
     const d = c.draft;
@@ -1107,7 +1117,7 @@ function renderSheet() {
       <div class="actions">${favs.map((f) => sheetCtx.manage
         ? `<span class="chip" style="display:inline-flex;gap:6px;border:1px solid var(--bord)">${esc(f.name.split(' (')[0])}<button class="btn-lien" style="padding:0 2px" data-action="fav-pin" data-food="${f.id}" aria-label="Épingler">${(S.favPinned || []).includes(f.id) ? '★' : '☆'}</button><button class="btn-lien" style="padding:0 2px;color:var(--sanguine)" data-action="fav-hide" data-food="${f.id}" aria-label="Masquer">×</button></span>`
         : `<button class="chip" data-action="pick" data-food="${f.id}">${(S.favPinned || []).includes(f.id) ? '★ ' : ''}${esc(f.name.split(' (')[0])}</button>`).join('')}</div>` : ''}
-    <ul class="resultats">${results.map((f) => `<li><button data-action="pick" data-food="${f.id}"><span>${esc(f.name)}</span><span class="small muted">${esc(CATEGORIES[f.cat])} · ${fmt(f.k)} kcal</span></button></li>`).join('')}</ul></div>`;
+    <ul class="resultats">${results.map((f) => `<li><button data-action="pick" data-food="${f.id}"><span>${esc(f.name)}</span><span class="small muted">${f.id === 'cheat_meal' ? 'calories et macros à saisir' : `${esc(CATEGORIES[f.cat])} · ${fmt(f.k)} kcal`}</span></button></li>`).join('')}</ul></div>`;
 }
 
 function sheetGrams() {
@@ -1194,9 +1204,29 @@ const actions = {
     sheetCtx.view = null; sheetCtx.food = food; sheetCtx.grams = null; renderSheet();
     toast('Aliment enregistré dans ta base.');
   },
+  'cheat-open': () => {
+    if (sheetCtx.mode !== 'day') { toast('Le cheat meal s’ajoute depuis l’écran Jour.'); return; }
+    sheetCtx.view = 'cheat'; sheetCtx.draft = { name: `Cheat meal du ${viewDate.slice(8)}/${viewDate.slice(5, 7)}`, k: '', p: '', g: '', l: '' };
+    renderSheet(); setTimeout(() => document.getElementById('cm-k')?.focus(), 50);
+  },
+  'cheat-save': () => {
+    const d = sheetCtx.draft, name = String(d.name || '').trim() || 'Cheat meal';
+    const vals = ['k', 'p', 'g', 'l'].map((k) => num(d[k]));
+    if (vals.some((v) => v == null || v < 0)) { toast('Calories, protéines, glucides et lipides sont obligatoires.'); return; }
+    if (vals[0] < 50 || vals[0] > 8000) { toast('Calories du repas : entre 50 et 8 000.'); return; }
+    // L'alcool apporte des calories sans macros : les macros peuvent compter moins que le total, jamais nettement plus.
+    if (vals[1] * 4 + vals[2] * 4 + vals[3] * 9 > vals[0] * 1.15 + 20) { toast('Les macros donnent plus de calories que le total : vérifie.'); return; }
+    const food = { id: 'cheat-' + Date.now(), name, cat: 'cheat', k: vals[0], p: vals[1], g: vals[2], l: vals[3], f: 0, unit: { label: 'repas', grams: 100 }, source: 'Cheat meal' };
+    S.customFoods = [...(S.customFoods || []), food];
+    foods = foodIndex(S.customFoods);
+    addItem(sheetCtx.mealId, { foodId: food.id, grams: 100 });
+    toast(`${name} ajouté : ${fmt(vals[0])} kcal.`);
+    sheetCtx = null; renderSheet(); render();
+  },
   'sheet-back': () => { stopScan(); sheetCtx.view = null; sheetCtx.food = null; sheetCtx.grams = null; sheetCtx.sprays = null; renderSheet(); },
   'pick': (el) => {
     const f = foods[el.dataset.food];
+    if (f.id === 'cheat_meal') { actions['cheat-open'](); return; }
     if (sheetCtx.mode === 'composer' && CORE.includes(f.cat)) {
       const d = composerState();
       if (!d.items.some((i) => i.foodId === f.id)) d.items.push({ foodId: f.id, grams: 0 });

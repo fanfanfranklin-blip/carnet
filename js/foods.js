@@ -1,6 +1,7 @@
 // Base d'aliments de départ, valeurs pour 100 g (ou 100 ml), approchées de la table Ciqual.
 // k = kcal, p = protéines, g = glucides, l = lipides, f = fibres (g).
-// cat : proteine | feculent | legume | fruit | laitier | gras | boisson | autre
+// cat : proteine | feculent | legume | fruit | laitier | gras | boisson | autre | cheat
+// cheat : un repas d'écart entier, saisi en une fois (valeurs du repas pour « 100 g » = 1 repas).
 // ratio = poids cuit / poids cru ; unit = portion usuelle.
 // À remplacer par l'import complet de la table Ciqual.
 
@@ -257,12 +258,14 @@ export const FOODS = [
   F('eau_gazeuse', 'Eau gazeuse', 'boisson', 0, 0, 0, 0, 0, { unit: { label: 'verre', grams: 250 } }),
   F('boisson_zero', 'Soda zéro (autre)', 'boisson', 0.5, 0, 0.1, 0, 0, { unit: { label: 'canette', grams: 330 } }),
   F('biere_sans', 'Bière sans alcool', 'boisson', 25, 0.3, 5, 0, 0, { unit: { label: 'canette', grams: 330 } }),
+  // Cheat meal : pas de valeurs, Forge demande les calories et les macros du repas entier.
+  F('cheat_meal', 'Cheat meal', 'cheat', 0, 0, 0, 0, 0),
   F('vin_blanc', 'Vin blanc', 'boisson', 80, 0.1, 0.6, 0, 0, { unit: { label: 'verre', grams: 120 }, alcool: true }),
 ];
 
 export const CATEGORIES = {
   proteine: 'Protéines', feculent: 'Féculents', legume: 'Légumes', fruit: 'Fruits',
-  laitier: 'Laitiers', gras: 'Matières grasses', boisson: 'Boissons', autre: 'Autres',
+  laitier: 'Laitiers', gras: 'Matières grasses', boisson: 'Boissons', autre: 'Autres', cheat: 'Cheat meal',
 };
 
 export function foodIndex(custom = []) {
