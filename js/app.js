@@ -712,6 +712,22 @@ function lineChart(points, avg, { h = 150, unit = 'kg', water = new Set() } = {}
   </svg><p class="small muted">Points : pesées · trait : moyenne sur 7 jours${points.some((p) => water.has(p.date)) ? ' · ○ pesée d’après un écart : de l’eau, hors moyenne et hors calcul' : ''}</p></div>`;
 }
 
+// Recompo : ce qui compte, c'est le gras en kg qui baisse et le muscle en kg qui tient, pas le poids.
+// On compare la moyenne des 3 dernières pesées complètes à celle des 3 premières (la balance à impédance bouge de ±0,5 kg d'un jour à l'autre).
+function compoTrend(w) {
+  const full = w.filter((p) => p.fat && p.muscleKg);
+  if (full.length < 2) return '<p class="small muted">Gras et muscle en kg : l’évolution s’affichera dès la 2ᵉ pesée complète.</p>';
+  const n = Math.min(3, Math.floor(full.length / 2));
+  const mean = (arr, f) => arr.reduce((s, p) => s + f(p), 0) / arr.length;
+  const a = full.slice(0, n), b = full.slice(-n);
+  const dF = mean(b, (p) => p.value * p.fat / 100) - mean(a, (p) => p.value * p.fat / 100);
+  const dM = mean(b, (p) => p.muscleKg) - mean(a, (p) => p.muscleKg);
+  const sg = (x) => (x > 0 ? '+' : x < 0 ? '−' : '') + fmt(Math.abs(x), 1);
+  const bruit = Math.abs(dF) < 0.5 && Math.abs(dM) < 0.5;
+  return `<p class="num" style="margin-top:8px">Depuis ${esc(dateWith(full[0].date, 'le'))} : gras <span class="${dF <= 0 ? '' : 'ecart'}">${sg(dF)} kg</span> · muscle <span class="${dM >= -0.3 ? '' : 'ecart'}">${sg(dM)} kg</span></p>
+    <p class="small muted">${bruit ? 'Moins de 0,5 kg d’écart : c’est la marge de la balance, rien à conclure encore.' : `Moyenne de tes ${n} premières et ${n} dernières pesées complètes.`}</p>`;
+}
+
 function renderCorps() {
   const w = [...S.weights].sort((a, b) => a.date.localeCompare(b.date));
   const recent = w.filter((p) => ord(p.date) > ord(St.today()) - 90);
@@ -725,14 +741,14 @@ function renderCorps() {
     <div class="grille2" style="margin-top:10px">
       <div><label for="w-date">Date</label><input type="date" id="w-date" value="${St.today()}"></div>
       <div><label for="w-kg">Poids (kg)</label><input id="w-kg" inputmode="decimal" placeholder="71,0"></div>
-      <div><label for="w-fat">Masse grasse (%)</label><input id="w-fat" inputmode="decimal" placeholder="facultatif"></div>
-      <div><label for="w-mus">Masse musculaire (%)</label><input id="w-mus" inputmode="decimal" placeholder="facultatif"></div>
-      <div><label for="w-eau">Eau (%)</label><input id="w-eau" inputmode="decimal" placeholder="facultatif"></div>
+      <div><label for="w-fat">Masse grasse (%)</label><input id="w-fat" inputmode="decimal" placeholder="15,3"></div>
+      <div><label for="w-mus">Masse musculaire (kg)</label><input id="w-mus" inputmode="decimal" placeholder="33,5"></div>
+      <div><label for="w-eau">Eau corporelle (%)</label><input id="w-eau" inputmode="decimal" placeholder="59,1"></div>
     </div>
     <button class="btn-primaire btn-plein" style="margin-top:12px" data-action="save-weight">Enregistrer la pesée</button>
     <p class="small muted">Import par capture d’écran lue par Claude : prévu en version 3.</p></section>
-  <section class="card"><h3>Poids</h3>${lineChart(recent, avg, { water })}
-    <table class="liste">${w.slice(-6).reverse().map((p) => `<tr><td>${esc(dateLabel(p.date))}</td><td class="num">${fmt(p.value, 1)} kg${water.has(p.date) ? ' <span class="small muted">· eau</span>' : ''}${p.fat ? ` · MG ${fmt(p.fat, 1)} %` : ''}${p.muscle ? ` · M ${fmt(p.muscle, 1)} %` : ''}</td><td><button class="x btn-lien" data-action="del-weight" data-date="${esc(p.date)}" aria-label="Supprimer">×</button></td></tr>`).join('')}</table></section>
+  <section class="card"><h3>Poids</h3>${lineChart(recent, avg, { water })}${compoTrend(w)}
+    <table class="liste">${w.slice(-6).reverse().map((p) => `<tr><td>${esc(dateLabel(p.date))}</td><td class="num">${fmt(p.value, 1)} kg${water.has(p.date) ? ' <span class="small muted">· eau</span>' : ''}${p.fat ? ` · MG ${fmt(p.fat, 1)} % (${fmt(p.value * p.fat / 100, 1)} kg)` : ''}${p.muscleKg ? ` · M ${fmt(p.muscleKg, 1)} kg` : p.muscle ? ` · M ${fmt(p.muscle, 1)} %` : ''}${p.water ? ` · eau ${fmt(p.water, 1)} %` : ''}</td><td><button class="x btn-lien" data-action="del-weight" data-date="${esc(p.date)}" aria-label="Supprimer">×</button></td></tr>`).join('')}</table></section>
   <section class="card"><h3>Tour de taille</h3><p class="legende">Le lundi, à jeun, au nombril, ventre relâché.</p>
     ${first ? `<p class="num">${fmt(last.value, 1)} cm${waist.length > 1 ? ` · <span class="${last.value <= first.value ? '' : 'ecart'}">${last.value - first.value > 0 ? '+' : ''}${fmt(last.value - first.value, 1)} cm depuis le départ</span>` : ' · mesure de départ'}</p>` : '<p class="ecart small">Mesure de départ manquante.</p>'}
     <div class="row" style="margin-top:10px"><input type="date" id="t-date" value="${St.today()}" style="flex:1"><input id="t-cm" inputmode="decimal" placeholder="cm" style="width:90px"><button class="btn-primaire" data-action="save-waist">OK</button></div>
@@ -1278,7 +1294,11 @@ const actions = {
     const date = document.getElementById('w-date').value;
     if (!v || v < 30 || v > 250 || !date) { toast('Poids invalide.'); return; }
     S.weights = S.weights.filter((w) => w.date !== date);
-    S.weights.push({ date, value: v, fat: num(document.getElementById('w-fat').value), muscle: num(document.getElementById('w-mus').value), water: num(document.getElementById('w-eau').value) });
+    const fat = num(document.getElementById('w-fat').value), muscleKg = num(document.getElementById('w-mus').value), eau = num(document.getElementById('w-eau').value);
+    if (fat && (fat < 3 || fat > 60)) { toast('Masse grasse en % (entre 3 et 60).'); return; }
+    if (muscleKg && (muscleKg < 10 || muscleKg >= v)) { toast('Masse musculaire en kg (moins que ton poids).'); return; }
+    if (eau && (eau < 30 || eau > 80)) { toast('Eau corporelle en % (entre 30 et 80).'); return; }
+    S.weights.push({ date, value: v, fat, muscleKg, water: eau });
     persist(); render(); toast('Pesée enregistrée.');
   },
   'del-weight': (el) => { S.weights = S.weights.filter((w) => w.date !== el.dataset.date); persist(); render(); },

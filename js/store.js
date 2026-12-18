@@ -52,7 +52,7 @@ const empty = () => ({
   templates: structuredClone(DEFAULT_TEMPLATES),
   customFoods: [],
   days: {},          // 'AAAA-MM-JJ' -> { type, meals: {mealId: [items]}, steps, activeKcal, sleep, done }
-  weights: [],       // { date, value, fat, muscle }
+  weights: [],       // { date, value (kg), fat (%), muscleKg (kg), water (%) } ; muscle (%) = anciennes pesées
   waist: [],         // { date, value }
   reprises: [],     // { date, extra, perDay, days } : dépassement rattrapé les jours suivants
   cheats: [],        // { date, kcal, note }
