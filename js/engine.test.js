@@ -370,6 +370,33 @@ test('Fin de sèche : cible atteinte ou tour de taille bloqué', () => {
   eq(Eng.finSeche([{ date: '2027-02-01', value: 82 }, { date: '2027-02-22', value: 80 }], 78.5, (d) => (d === '2027-02-01' ? 67.5 : 66.8)), null);
 });
 
+test('Balance maison : la Renpho passe avant Basic-Fit, pesée la plus tôt du jour', () => {
+  const kg = [
+    { date: '2027-01-05', t: '2027-01-05T05:40:00Z', value: 69.3, src: 'com.basicfit.app' },
+    { date: '2027-01-05', t: '2027-01-05T19:00:00Z', value: 69.4, src: 'com.renpho.health' },
+    { date: '2027-01-05', t: '2027-01-05T06:10:00Z', value: 68.62, src: 'com.renpho.health' },
+    { date: '2027-01-06', t: '2027-01-06T05:50:00Z', value: 69.1, src: 'com.basicfit.app' },
+  ];
+  const fat = [{ date: '2027-01-05', t: '2027-01-05T05:40:00Z', value: 17, src: 'com.basicfit.app' },
+    { date: '2027-01-05', t: '2027-01-05T06:10:00Z', value: 15.04, src: 'com.renpho.health' }];
+  const r = Eng.pickDailyWeights(kg, fat, /renpho/i);
+  eq(r.length, 2, 'un par jour'); eq(r[0].value, 68.6, 'pesée du matin, arrondie à 50 g'); eq(r[0].fat, 15, 'gras de la même balance');
+  eq(r[0].scale, 'maison'); eq(r[1].scale, 'basicfit'); eq(r[1].fat, null);
+});
+test('Pas de mélange de balances : la maison seule dès qu’elle existe', () => {
+  const w = [{ date: '2026-12-10', value: 69.9 }, { date: '2026-12-22', value: 69.2, scale: 'maison' }];
+  eq(Eng.refWeights(w).length, 1); eq(Eng.refWeights(w)[0].scale, 'maison'); eq(Eng.refWeights(w.slice(0, 1)).length, 1, 'sans balance maison');
+});
+test('% de gras : moyenne sur 7 jours comparée à la 1re semaine de sèche', () => {
+  const w = [];
+  for (let d = 0; d < 28; d++) w.push({ date: St.addDays('2026-12-28', d), value: 69, fat: 16 - Math.max(0, d - 7) * 0.05, scale: 'maison' });
+  const fp = Eng.fatProgress(w, '2027-01-04');
+  eq(fp.from, '2027-01-04'); near(fp.start, 15.85, 0.001, 'départ'); near(fp.delta, -0.7, 0.001, 'évolution'); eq(fp.mature, true);
+  eq(Eng.fatProgress(w).from, '2026-12-28', 'sans sèche : depuis la 1re mesure');
+  eq(Eng.fatProgress(w.slice(0, 1)), null);
+  eq(Eng.fatProgress(w.slice(0, 3)).mature, false, 'moins d’une semaine');
+});
+
 const ok = results.filter((r) => r.ok).length;
 out.innerHTML = `<h1>${ok} / ${results.length} tests réussis</h1>` + results.map((r) =>
   `<p class="${r.ok ? 'ok' : 'ko'}">${r.ok ? 'OK' : 'ÉCHEC'} — ${r.name}${r.msg ? ' : ' + r.msg : ''}</p>`).join('');

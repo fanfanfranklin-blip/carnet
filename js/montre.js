@@ -2,6 +2,8 @@
 // Ne fonctionne que dans l'appli Android (Capacitor + module @capgo/capacitor-health).
 // Dans Chrome, Health = null et rien ne s'affiche.
 
+import { pickDailyWeights } from './engine.js';
+
 const cap = window.Capacitor;
 export const Health = cap && cap.isNativePlatform && cap.isNativePlatform()
   ? (cap.Plugins && cap.Plugins.Health) || (cap.registerPlugin && cap.registerPlugin('Health')) || null
@@ -42,25 +44,23 @@ const localDate = (isoStr) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-// Dernière valeur de chaque jour sur les 30 derniers jours : { 'AAAA-MM-JJ': valeur }.
-async function lastPerDay(dataType) {
+// Relevés des 30 derniers jours, avec l'appli qui les a écrits : [{ date, t, value, src }].
+async function samples30(dataType) {
   const now = new Date();
   const r = await Health.readSamples({ dataType, startDate: new Date(now - 30 * 864e5).toISOString(), endDate: now.toISOString(), limit: 500, ascending: true });
-  const out = {};
-  for (const x of r.samples || []) if (x.value > 0) out[localDate(x.startDate)] = x.value;
-  return out;
+  return (r.samples || []).filter((x) => x.value > 0)
+    .map((x) => ({ date: localDate(x.startDate), t: x.startDate, value: x.value, src: x.sourceId || x.sourceName || '' }));
 }
 
-// Pesées (Basic-Fit ou autre balance) des 30 derniers jours : [{ date, value, fat }].
+// Balance de la maison : la Renpho (appli Renpho Health). Ses pesées passent avant celles de Basic-Fit.
+export const BALANCE_MAISON = /renpho/i;
+
+// Une pesée par jour sur les 30 derniers jours : [{ date, value, fat, scale, src }].
 export async function readWeights() {
   if (!Health) throw new Error('indisponible');
   await Health.requestAuthorization({ read: BALANCE });
-  const [kg, fat] = await Promise.all([lastPerDay('weight').catch(() => ({})), lastPerDay('bodyFat').catch(() => ({}))]);
-  return Object.keys(kg).sort().map((date) => ({
-    date,
-    value: Math.round(kg[date] * 10) / 10,
-    fat: fat[date] ? Math.round(fat[date] * 10) / 10 : null,
-  })).filter((w) => w.value >= 30 && w.value <= 250);
+  const [kg, fat] = await Promise.all([samples30('weight').catch(() => []), samples30('bodyFat').catch(() => [])]);
+  return pickDailyWeights(kg, fat, BALANCE_MAISON);
 }
 
 // Renvoie { steps, activeKcal, sleep } pour la date (AAAA-MM-JJ). Les zéros valent « pas de donnée ».
@@ -88,6 +88,21 @@ export async function readWorkouts(days = 7, demander = false) {
 }
 
 export const openSettings = () => Health && Health.openHealthConnectSettings && Health.openHealthConnectSettings();
+
+// Copie automatique dans Documents/Forge du téléphone, en dehors des données de l'appli :
+// elle survit à une mise à jour ou à « Vider le stockage ». On garde les 14 dernières copies automatiques.
+export async function autoBackup(name, json, keep = 14) {
+  const P = cap && cap.Plugins;
+  if (!Health || !P || !P.Filesystem) return null;
+  const dir = 'DOCUMENTS', folder = 'Forge';
+  await P.Filesystem.writeFile({ path: `${folder}/${name}`, data: json, directory: dir, encoding: 'utf8', recursive: true });
+  try {
+    const r = await P.Filesystem.readdir({ path: folder, directory: dir });
+    const names = (r.files || []).map((f) => (typeof f === 'string' ? f : f.name)).filter((n) => /^forge-auto-\d{4}-\d{2}-\d{2}\.json$/.test(n)).sort();
+    for (const n of names.slice(0, -keep)) await P.Filesystem.deleteFile({ path: `${folder}/${n}`, directory: dir }).catch(() => {});
+  } catch { /* le ménage attendra la prochaine copie */ }
+  return `Documents/${folder}/${name}`;
+}
 
 // Sauvegarde dans l'appli Android : écrit le fichier puis ouvre le partage Android
 // (le partage de fichiers du navigateur n'existe pas dans l'appli).

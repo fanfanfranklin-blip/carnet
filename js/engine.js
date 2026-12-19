@@ -226,6 +226,47 @@ export function theilSen(points) {
   return slopes.length % 2 ? slopes[m] : (slopes[m - 1] + slopes[m]) / 2;
 }
 
+// ---------- Deux balances, jamais mélangées ----------
+// Deux balances n'ont pas le même zéro (0,5 à 1 kg d'écart) : une courbe ou un calcul qui passe de l'une à l'autre
+// verrait une fausse perte ou une fausse prise. scale : 'maison' (balance de la maison, lue dans Health Connect
+// ou saisie en secours), 'basicfit' pour tout le reste (anciennes pesées saisies à la main).
+export const scaleOf = (w) => w.scale || 'basicfit';
+// Pesées de référence : celles de la balance maison dès qu'il y en a, toutes sinon.
+export function refWeights(weights) {
+  const m = weights.filter((w) => scaleOf(w) === 'maison');
+  return m.length ? m : weights;
+}
+
+// Une pesée par jour à partir des relevés de Health Connect : kg et fat = [{ date, t (ISO), value, src }].
+// La balance maison passe avant les autres, puis la pesée la plus tôt de la journée (à jeun).
+// Le % de gras vient de la même balance, au plus près de la pesée retenue.
+export function pickDailyWeights(kg, fat, maison) {
+  const isM = (s) => maison.test(s.src || '');
+  const byDate = {};
+  for (const s of kg) (byDate[s.date] ||= []).push(s);
+  return Object.keys(byDate).sort().map((date) => {
+    const all = byDate[date], pref = all.filter(isM);
+    const w = [...(pref.length ? pref : all)].sort((a, b) => a.t.localeCompare(b.t))[0];
+    const gap = (x) => Math.abs(new Date(x.t) - new Date(w.t));
+    const f = fat.filter((x) => x.date === date && x.src === w.src).sort((a, b) => gap(a) - gap(b))[0];
+    return { date, value: Math.round(w.value * 20) / 20, fat: f ? Math.round(f.value * 10) / 10 : null, scale: isM(w) ? 'maison' : 'basicfit', src: w.src || null };
+  }).filter((w) => w.value >= 30 && w.value <= 250);
+}
+
+// % de gras d'une même balance : la valeur d'une balance à impédance est approximative, sa tendance est fiable.
+// Moyenne sur 7 jours, comparée à la première semaine depuis « depuis » (début de la sèche), ou depuis la première mesure.
+export function fatProgress(points, depuis = null, exclude = new Set()) {
+  const pts = points.filter((p) => p.fat && !exclude.has(p.date)).map((p) => ({ date: p.date, value: p.fat })).sort((a, b) => a.date.localeCompare(b.date));
+  if (pts.length < 2) return null;
+  const after = depuis ? pts.filter((p) => p.date >= depuis) : [];
+  const from = (after.length ? after : pts)[0].date;
+  const base = pts.filter((p) => p.date >= from && toOrdinal(p.date) < toOrdinal(from) + 7);
+  const start = base.reduce((s, p) => s + p.value, 0) / base.length;
+  const avg = movingAverage(pts);
+  const now = avg[avg.length - 1].value;
+  return { pts, avg, from, start, now, delta: now - start, mature: toOrdinal(pts[pts.length - 1].date) - toOrdinal(from) >= 7 };
+}
+
 // Après un écart (repas libre, dépassement), 2 à 4 jours d'eau : glycogène (≈ 3 g d'eau par gramme), sel, digestion.
 export const WATER_DAYS = 3, WATER_SURPLUS = 400;
 // Un dépassement compte pour l'eau à partir de +400 kcal sur la cible de base (gros apport de glucides et de sel).

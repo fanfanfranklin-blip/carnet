@@ -234,16 +234,45 @@ function habitualMeals(mealId) {
     .map(([key, n]) => ({ ids: key.split('+'), n, label: key.split('+').map((id) => foods[id].name.split(' (')[0]).join(' + ') }));
 }
 
-// Ajoute les pesées lues dans Health Connect. Une pesée déjà saisie à la main
-// pour ce jour est gardée ; on complète seulement son % de gras s'il manque.
+// Ajoute les pesées lues dans Health Connect (une par jour, voir E.pickDailyWeights).
+// La balance maison l'emporte sur tout le reste du même jour (Basic-Fit, saisie de secours).
+// Une pesée saisie à la main reste si Health Connect n'apporte qu'une pesée d'une autre balance.
+// Renvoie le nombre de pesées ajoutées ou mises à jour.
 function mergeWeights(list) {
-  let added = 0;
+  let n = 0;
   for (const w of list) {
-    const old = S.weights.find((x) => x.date === w.date);
-    if (!old) { S.weights.push({ date: w.date, value: w.value, fat: w.fat, muscle: null, water: null, source: 'hc' }); added++; }
-    else if (!old.fat && w.fat) old.fat = w.fat;
+    const i = S.weights.findIndex((x) => x.date === w.date), old = S.weights[i];
+    const rec = { date: w.date, value: w.value, fat: w.fat, muscle: null, water: null, source: 'hc', scale: w.scale, src: w.src };
+    if (!old) { S.weights.push(rec); n++; continue; }
+    const sameScale = E.scaleOf(old) === w.scale;
+    if (old.source === 'hc' && sameScale && Math.abs(old.value - w.value) < 0.1 && (old.fat || null) === w.fat) continue;
+    if (w.scale === 'maison' || (old.source === 'hc' && sameScale)) { S.weights[i] = rec; n++; }
+    else if (!old.fat && w.fat && sameScale) { old.fat = w.fat; n++; }
   }
-  return added;
+  return n;
+}
+
+// Pesées de la balance maison : relues toutes seules à chaque ouverture, une fois l'accès donné depuis Corps.
+let readingWeights = false;
+async function autoPesees() {
+  if (!Montre.Health || !S.pesesAuto || readingWeights || S.restoreOffer) return;
+  readingWeights = true;
+  try { if (mergeWeights(await Montre.readWeights())) { persist(); render(); } }
+  catch { /* accès retiré ou Health Connect absent : « Relire les pesées » dans Corps le dira */ }
+  finally { readingWeights = false; }
+}
+
+// Copie automatique du carnet, une fois par jour, dans Documents/Forge du téléphone (appli Android).
+// Jamais pendant une récupération : on écraserait une bonne copie avec un carnet vide.
+async function autoBackupJour() {
+  const t = St.today();
+  if (!Montre.Health || S.restoreOffer || blockSave || S.lastAutoBackupTry === t) return;
+  S.lastAutoBackupTry = t;
+  try {
+    if (await Montre.autoBackup(`forge-auto-${t}.json`, St.exportJson(S))) { S.lastAutoBackup = t; S.autoBackupError = null; }
+  } catch (e) { S.autoBackupError = String((e && e.message) || e).slice(0, 120); }
+  persist();
+  if (location.hash === '#reglages') render();
 }
 
 // ---------- Rappels ----------
@@ -316,7 +345,7 @@ function reminders() {
   const now = new Date();
   const h = now.getHours() + now.getMinutes() / 60;
   const day = St.getDay(S, viewDate);
-  if (day.type === 'on' && h < 13 && !S.weights.some((w) => w.date === viewDate)) out.push(['Pesée', 'jour de séance : pèse-toi à la salle, puis saisis le résultat dans Corps.']);
+  if (!S.pesesAuto && h < 13 && !S.weights.some((w) => w.date === viewDate)) out.push(['Pesée', Montre.Health ? 'active la lecture des pesées dans Corps : la balance enverra ton poids toute seule.' : 'pèse-toi à jeun, puis note le poids dans Corps.']);
   if (now.getDay() === 1 && !S.waist.some((w) => w.date === viewDate)) out.push(['Lundi', 'tour de taille à jeun, au nombril, ventre relâché.']);
   if (h >= 21.5 && day.steps == null) out.push(['Ce soir', Montre.Health ? 'ouvre Garmin Connect pour synchroniser, puis « Remplir depuis la montre » (en bas de page).' : 'saisis tes pas, calories actives et sommeil (en bas de page).']);
   if (!S.waist.length) out.push(['Départ', 'mesure ton tour de taille pour fixer l’objectif de la sèche.']);
@@ -738,41 +767,66 @@ function lineChart(points, avg, { h = 150, unit = 'kg', water = new Set() } = {}
 
 // Recompo : ce qui compte, c'est le gras en kg qui baisse et le muscle en kg qui tient, pas le poids.
 // On compare la moyenne des 3 dernières pesées complètes à celle des 3 premières (la balance à impédance bouge de ±0,5 kg d'un jour à l'autre).
+// Sans masse musculaire (balance de la maison), on suit la masse maigre : poids − gras.
 function compoTrend(w) {
-  const full = w.filter((p) => p.fat && p.muscleKg);
+  const mus = w.filter((p) => p.fat && p.muscleKg);
+  const full = mus.length >= 2 ? mus : w.filter((p) => p.fat);
+  const lean = full === mus ? (p) => p.muscleKg : (p) => p.value * (1 - p.fat / 100);
+  const leanLabel = full === mus ? 'muscle' : 'masse maigre';
   if (full.length < 2) return '<p class="small muted">Gras et muscle en kg : l’évolution s’affichera dès la 2ᵉ pesée complète.</p>';
   const n = Math.min(3, Math.floor(full.length / 2));
   const mean = (arr, f) => arr.reduce((s, p) => s + f(p), 0) / arr.length;
   const a = full.slice(0, n), b = full.slice(-n);
   const dF = mean(b, (p) => p.value * p.fat / 100) - mean(a, (p) => p.value * p.fat / 100);
-  const dM = mean(b, (p) => p.muscleKg) - mean(a, (p) => p.muscleKg);
+  const dM = mean(b, lean) - mean(a, lean);
   const sg = (x) => (x > 0 ? '+' : x < 0 ? '−' : '') + fmt(Math.abs(x), 1);
   const bruit = Math.abs(dF) < 0.5 && Math.abs(dM) < 0.5;
-  return `<p class="num" style="margin-top:8px">Depuis ${esc(dateWith(full[0].date, 'le'))} : gras <span class="${dF <= 0 ? '' : 'ecart'}">${sg(dF)} kg</span> · muscle <span class="${dM >= -0.3 ? '' : 'ecart'}">${sg(dM)} kg</span></p>
+  return `<p class="num" style="margin-top:8px">Depuis ${esc(dateWith(full[0].date, 'le'))} : gras <span class="${dF <= 0 ? '' : 'ecart'}">${sg(dF)} kg</span> · ${leanLabel} <span class="${dM >= -0.3 ? '' : 'ecart'}">${sg(dM)} kg</span></p>
     <p class="small muted">${bruit ? 'Moins de 0,5 kg d’écart : c’est la marge de la balance, rien à conclure encore.' : `Moyenne de tes ${n} premières et ${n} dernières pesées complètes.`}</p>`;
 }
 
+// % de gras : la valeur d'une balance à impédance est approximative, mais sa tendance est fiable
+// quand on se pèse toujours dans les mêmes conditions. Comparé à la première semaine de la sèche en cours.
+function fatCard(ws, water) {
+  const ph = E.phaseAt(S.profile, St.today());
+  const depuis = ph.type === 'seche' && ph.debut && ph.debut <= St.today() ? ph.debut : null;
+  const fp = E.fatProgress(ws.filter((p) => ord(p.date) > ord(St.today()) - 90), depuis, water);
+  if (!fp) return '<section class="card"><h3>Masse grasse</h3><p class="small muted">La courbe apparaît dès 2 pesées avec le % de gras.</p></section>';
+  const d = fp.delta, sg = (d > 0 ? '+' : d < 0 ? '−' : '') + fmt(Math.abs(d), 1);
+  const debutSeche = depuis && ord(fp.from) - ord(depuis) <= 3;
+  return `<section class="card"><h3>Masse grasse</h3>
+    <p class="num" style="margin-top:4px"><b>${fmt(fp.now, 1)} %</b>${fp.mature ? ` · <span class="${d <= 0 ? '' : 'ecart'}">${sg} point${Math.abs(d) >= 2 ? 's' : ''}</span> depuis ${esc(dateWith(fp.from, 'le'))}${debutSeche ? ' (début de la sèche)' : ''}` : ''}</p>
+    ${lineChart(fp.pts, fp.avg, { unit: '%' })}
+    <p class="small muted">${fp.mature ? (Math.abs(d) < 0.5 ? 'Moins d’un demi-point : c’est encore la marge de la balance, rien à conclure.' : 'Moyenne sur 7 jours, comparée à ta première semaine.') : 'La comparaison démarre après une semaine de pesées.'}</p></section>`;
+}
+
+const scaleTag = (p) => (E.scaleOf(p) === 'basicfit' ? ' <span class="small muted">· Basic-Fit</span>' : p.source === 'hc' ? ' <span class="small muted">· auto</span>' : ' <span class="small muted">· manuel</span>');
+
 function renderCorps() {
   const w = [...S.weights].sort((a, b) => a.date.localeCompare(b.date));
-  const recent = w.filter((p) => ord(p.date) > ord(St.today()) - 90);
+  const ref = E.refWeights(w), mixed = ref.length < w.length;
+  const recent = ref.filter((p) => ord(p.date) > ord(St.today()) - 90);
   const water = waterSet();
   const avg = E.movingAverage(recent.filter((p) => !water.has(p.date)));
+  const lastM = w.filter((p) => E.scaleOf(p) === 'maison').at(-1);
   const waist = [...S.waist].sort((a, b) => a.date.localeCompare(b.date));
   const first = waist[0], last = waist[waist.length - 1];
   app.innerHTML = `
   <div class="head"><div><p class="legende">Pesée et mensurations</p><h1>Corps</h1></div></div>
-  <section class="card"><h3>Pesée Basic-Fit</h3><p class="legende">Les jours de séance, juste avant 6 h.</p>
-    <div class="grille2" style="margin-top:10px">
-      <div><label for="w-date">Date</label><input type="date" id="w-date" value="${St.today()}"></div>
-      <div><label for="w-kg">Poids (kg)</label><input id="w-kg" inputmode="decimal" placeholder="71,0"></div>
-      <div><label for="w-fat">Masse grasse (%)</label><input id="w-fat" inputmode="decimal" placeholder="15,3"></div>
-      <div><label for="w-mus">Masse musculaire (kg)</label><input id="w-mus" inputmode="decimal" placeholder="33,5"></div>
-      <div><label for="w-eau">Eau corporelle (%)</label><input id="w-eau" inputmode="decimal" placeholder="59,1"></div>
-    </div>
-    <button class="btn-primaire btn-plein" style="margin-top:12px" data-action="save-weight">Enregistrer la pesée</button>
-    <p class="small muted">Import par capture d’écran lue par Claude : prévu en version 3.</p></section>
-  <section class="card"><h3>Poids</h3>${lineChart(recent, avg, { water })}${compoTrend(w)}
-    <table class="liste">${w.slice(-6).reverse().map((p) => `<tr><td>${esc(dateLabel(p.date))}</td><td class="num">${fmt(p.value, 1)} kg${water.has(p.date) ? ' <span class="small muted">· eau</span>' : ''}${p.fat ? ` · MG ${fmt(p.fat, 1)} % (${fmt(p.value * p.fat / 100, 1)} kg)` : ''}${p.muscleKg ? ` · M ${fmt(p.muscleKg, 1)} kg` : p.muscle ? ` · M ${fmt(p.muscle, 1)} %` : ''}${p.water ? ` · eau ${fmt(p.water, 1)} %` : ''}</td><td><button class="x btn-lien" data-action="del-weight" data-date="${esc(p.date)}" aria-label="Supprimer">×</button></td></tr>`).join('')}</table></section>
+  <section class="card"><h3>Pesée du matin</h3>${Montre.Health ? `<p class="legende">À jeun, sur la balance de la maison : Forge lit le poids tout seul dans Health Connect.</p>
+    <p class="small muted" style="margin-top:6px">${S.pesesAuto ? `✓ Lecture automatique à chaque ouverture${lastM ? ` · dernière pesée ${esc(dateWith(lastM.date, 'le'))} : ${fmt(lastM.value, 2)} kg${lastM.fat ? `, ${fmt(lastM.fat, 1)} % de gras` : ''}` : ''}.` : 'Touche le bouton une fois pour autoriser la lecture : ensuite, plus rien à saisir.'}</p>
+    <button class="btn-plein" style="margin-top:10px" data-action="pesees">${S.pesesAuto ? 'Relire les pesées' : 'Activer la lecture des pesées'}</button>` : '<p class="legende">Dans l’appli Android, les pesées arrivent toutes seules depuis Health Connect.</p>'}
+    <details style="margin-top:12px"><summary class="small muted">Saisie manuelle (secours)</summary>
+      <div class="grille2" style="margin-top:10px">
+        <div><label for="w-date">Date</label><input type="date" id="w-date" value="${St.today()}"></div>
+        <div><label for="w-kg">Poids (kg)</label><input id="w-kg" inputmode="decimal" placeholder="69,0"></div>
+        <div><label for="w-fat">Masse grasse (%)</label><input id="w-fat" inputmode="decimal" placeholder="facultatif"></div>
+      </div>
+      <button class="btn-primaire btn-plein" style="margin-top:12px" data-action="save-weight">Enregistrer</button>
+      <p class="small muted">Pour un jour où la balance n’a pas synchronisé : même balance, à jeun. Une pesée automatique du même jour la remplace.</p></details></section>
+  <section class="card"><h3>Poids</h3>${lineChart(recent, avg, { water })}${mixed ? '<p class="small muted">Courbe et calculs : balance de la maison seulement. Les pesées Basic-Fit n’ont pas le même zéro, elles restent dans l’historique.</p>' : ''}${compoTrend(ref)}
+    <table class="liste">${w.slice(-6).reverse().map((p) => `<tr><td>${esc(dateLabel(p.date))}</td><td class="num">${fmt(p.value, E.scaleOf(p) === 'maison' ? 2 : 1)} kg${scaleTag(p)}${water.has(p.date) ? ' <span class="small muted">· eau</span>' : ''}${p.fat ? ` · MG ${fmt(p.fat, 1)} % (${fmt(p.value * p.fat / 100, 1)} kg)` : ''}${p.muscleKg ? ` · M ${fmt(p.muscleKg, 1)} kg` : p.muscle ? ` · M ${fmt(p.muscle, 1)} %` : ''}${p.water ? ` · eau ${fmt(p.water, 1)} %` : ''}</td><td><button class="x btn-lien" data-action="del-weight" data-date="${esc(p.date)}" aria-label="Supprimer">×</button></td></tr>`).join('')}</table></section>
+  ${fatCard(ref, water)}
   <section class="card"><h3>Tour de taille</h3><p class="legende">Le lundi, à jeun, au nombril, ventre relâché.</p>
     ${first ? `<p class="num">${fmt(last.value, 1)} cm${waist.length > 1 ? ` · <span class="${last.value <= first.value ? '' : 'ecart'}">${last.value - first.value > 0 ? '+' : ''}${fmt(last.value - first.value, 1)} cm depuis le départ</span>` : ' · mesure de départ'}</p>` : '<p class="ecart small">Mesure de départ manquante.</p>'}
     <div class="row" style="margin-top:10px"><input type="date" id="t-date" value="${St.today()}" style="flex:1"><input id="t-cm" inputmode="decimal" placeholder="cm" style="width:90px"><button class="btn-primaire" data-action="save-waist">OK</button></div>
@@ -799,7 +853,7 @@ function weekBars(dates) {
 }
 
 function weightAvgAround(date, water = waterSet()) {
-  const pts = S.weights.filter((p) => ord(p.date) <= ord(date) && ord(p.date) > ord(date) - 7 && !water.has(p.date));
+  const pts = E.refWeights(S.weights).filter((p) => ord(p.date) <= ord(date) && ord(p.date) > ord(date) - 7 && !water.has(p.date));
   return pts.length ? pts.reduce((s, p) => s + p.value, 0) / pts.length : null;
 }
 
@@ -807,7 +861,8 @@ function analysis(ecarts = ecartDates()) {
   const end = St.today();
   const days = Array.from({ length: 28 }, (_, i) => St.addDays(end, -27 + i));
   const complete = days.filter((d) => S.days[d]?.done).map((d) => ({ date: d, kcal: dayTotals(d).kcal }));
-  const weights = S.weights.filter((p) => ord(p.date) > ord(end) - 28).sort((a, b) => a.date.localeCompare(b.date));
+  // Une seule balance dans le calcul : la maison dès qu'elle a des pesées (un autre zéro fausserait la pente).
+  const weights = E.refWeights(S.weights).filter((p) => ord(p.date) > ord(end) - 28).sort((a, b) => a.date.localeCompare(b.date));
   const est = E.estimateTdee(complete, weights, { exclude: E.waterDates(ecarts) });
   const avgTarget = complete.length ? complete.reduce((s, d) => s + targetsFor(d.date, { withCheat: false }).kcal, 0) / complete.length : 0;
   // Juste après un écart, la balance ment : pas de proposition tant que l'eau n'est pas repartie.
@@ -955,7 +1010,10 @@ function renderReglages() {
     ${S.templates.map((t) => { const s = E.sumItems(t.items, foods); return `<div class="row between" style="padding:6px 0;border-top:1px solid var(--ligne)"><span>${esc(t.name)}</span><span class="num muted">${fmt(s.kcal)} kcal · ${fmt(s.p)} g P</span></div>`; }).join('')}
     <p class="small muted">Pour modifier un repas type : saisis le repas du jour, puis « En faire mon repas type ».</p></section>
   ${(S.favHidden || []).length ? `<section class="card row between"><span class="small">${S.favHidden.length} favori${S.favHidden.length > 1 ? 's' : ''} masqué${S.favHidden.length > 1 ? 's' : ''}</span><button data-action="fav-reset">Rétablir</button></section>` : ''}
-  <section class="card"><h3>Sauvegarde</h3><p class="small muted">Tes données ne sont que sur ce téléphone. Dernière sauvegarde : ${S.lastBackup ? esc(dateLabel(S.lastBackup)) : 'jamais'}. « Sauvegarder » ouvre le partage d’Android : choisis Drive ou Gmail.</p>
+  <section class="card"><h3>Sauvegarde</h3>${Montre.Health ? `<p class="small muted">Copie automatique chaque jour dans <b>Documents/Forge</b> du téléphone (14 jours gardés), en dehors des données de l’appli. ${S.lastAutoBackup ? `Dernière copie : ${esc(dateLabel(S.lastAutoBackup).toLowerCase())}.` : 'Première copie à la prochaine ouverture.'}</p>
+    ${S.autoBackupError ? `<p class="small ecart">La dernière copie automatique a échoué : ${esc(S.autoBackupError)}</p>` : ''}
+    <p class="small muted">Pour revenir en arrière : « Importer », puis le fichier voulu dans Documents/Forge.</p>` : ''}
+    <p class="small muted">Copie hors du téléphone : ${S.lastBackup ? esc(dateLabel(S.lastBackup).toLowerCase()) : 'jamais'}. « Sauvegarder » ouvre le partage d’Android : choisis Drive ou Gmail.</p>
     <p class="small ${storageSafe ? '' : 'muted'}">${storageSafe ? '✓ Stockage protégé : Android ne videra pas tes données pour faire de la place.' : storageSafe === false ? 'Stockage non protégé : Android pourrait vider les données si le téléphone manque de place. Ajoute Forge à l’écran d’accueil et utilise-la régulièrement, ou sauvegarde souvent.' : ''}</p>
     <div class="actions"><button class="btn-primaire" data-action="export">Sauvegarder</button><label class="btn" style="margin:0;color:var(--velin);font-size:15px">Importer<input type="file" accept="application/json" data-action="import" hidden></label></div></section>
   <section class="card"><h3>Claude</h3><p class="legende">Lecture d’étiquettes. Modèle Opus 5.5, facturé à l’usage par Anthropic.</p>
@@ -1387,12 +1445,11 @@ const actions = {
     const v = num(document.getElementById('w-kg').value);
     const date = document.getElementById('w-date').value;
     if (!v || v < 30 || v > 250 || !date) { toast('Poids invalide.'); return; }
-    S.weights = S.weights.filter((w) => w.date !== date);
-    const fat = num(document.getElementById('w-fat').value), muscleKg = num(document.getElementById('w-mus').value), eau = num(document.getElementById('w-eau').value);
+    const fat = num(document.getElementById('w-fat').value) || null;
     if (fat && (fat < 3 || fat > 60)) { toast('Masse grasse en % (entre 3 et 60).'); return; }
-    if (muscleKg && (muscleKg < 10 || muscleKg >= v)) { toast('Masse musculaire en kg (moins que ton poids).'); return; }
-    if (eau && (eau < 30 || eau > 80)) { toast('Eau corporelle en % (entre 30 et 80).'); return; }
-    S.weights.push({ date, value: v, fat, muscleKg, water: eau });
+    // Saisie de secours : même balance que les pesées automatiques, donc dans la même courbe.
+    S.weights = S.weights.filter((w) => w.date !== date);
+    S.weights.push({ date, value: v, fat, muscle: null, water: null, scale: 'maison', source: 'manuel' });
     persist(); render(); toast('Pesée enregistrée.');
   },
   'del-weight': (el) => { S.weights = S.weights.filter((w) => w.date !== el.dataset.date); persist(); render(); },
@@ -1465,7 +1522,11 @@ const actions = {
   'del-cheat': (el) => { S.cheats = S.cheats.filter((c) => c.date !== el.dataset.date); persist(); render(); syncRappels(); },
   'pesees': async (el) => {
     el.disabled = true; el.textContent = 'Lecture de Health Connect…';
-    try { const n = mergeWeights(await Montre.readWeights()); persist(); render(); toast(n ? `${n} pesée${n > 1 ? 's' : ''} importée${n > 1 ? 's' : ''}.` : 'Aucune nouvelle pesée : ouvre l’appli Basic-Fit pour synchroniser, puis réessaie.'); }
+    try {
+      const n = mergeWeights(await Montre.readWeights()), first = !S.pesesAuto;
+      S.pesesAuto = true; persist(); render();
+      toast(`${n ? `${n} pesée${n > 1 ? 's' : ''} importée${n > 1 ? 's' : ''}.` : 'Aucune nouvelle pesée : ouvre Renpho Health pour synchroniser la balance.'}${first ? ' Lecture automatique activée.' : ''}`);
+    }
     catch (e) { render(); toast(/denied|permission|authoriz/i.test(String(e && e.message)) ? 'Accès refusé : autorise Forge (poids) dans Health Connect.' : 'Lecture des pesées impossible.'); }
   },
   'montre': async (el) => {
@@ -1631,6 +1692,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   syncRappels(); // retour des paramètres Android : l'autorisation a peut-être changé
   detectSeances();
+  autoPesees();
+  autoBackupJour();
   const now = St.today();
   if (now === shownToday) return;
   const moved = viewDate === shownToday;
@@ -1643,6 +1706,8 @@ persist();
 render();
 syncRappels();
 detectSeances();
+autoPesees();
+autoBackupJour();
 
 if (navigator.storage && navigator.storage.persist) {
   navigator.storage.persisted()

@@ -62,12 +62,16 @@ const empty = () => ({
   templates: structuredClone(DEFAULT_TEMPLATES),
   customFoods: [],
   days: {},          // 'AAAA-MM-JJ' -> { type, meals: {mealId: [items]}, steps, activeKcal, sleep, done }
-  weights: [],       // { date, value (kg), fat (%), muscleKg (kg), water (%) } ; muscle (%) = anciennes pesées
+  weights: [],       // { date, value (kg), fat (%), muscleKg (kg), water (%), source ('hc'), scale ('maison' | 'basicfit'), src } ; muscle (%) = anciennes pesées
   waist: [],         // { date, value }
   reprises: [],     // { date, extra, perDay, days } : dépassement rattrapé les jours suivants
   cheats: [],        // { date, kcal, note }
   adjustments: [],   // { date, change, accepted }
   lastBackup: null,
+  lastAutoBackup: null,     // copie automatique du jour dans Documents/Forge (appli Android)
+  lastAutoBackupTry: null,
+  autoBackupError: null,
+  pesesAuto: false,         // lecture automatique des pesées dans Health Connect, activée depuis Corps
   recipes: [],       // mes menus (idées)
   fridge: [],        // ce que j'ai sous la main
   shopping: { plans: [], extra: [], checked: [] },

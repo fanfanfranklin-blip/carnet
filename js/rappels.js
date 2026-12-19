@@ -12,7 +12,7 @@ export const RAPPELS = [
   { key: 'taille', id: 102, label: 'Tour de taille (lundi)', weekday: 2, titre: 'Forge · tour de taille', texte: 'À jeun, au nombril, ventre relâché. Note-le dans Corps.' },
   { key: 'sauvegarde', id: 103, label: 'Sauvegarde (dimanche)', weekday: 1, titre: 'Forge · sauvegarde', texte: 'Envoie une copie de ton carnet sur ton Drive : Réglages → Sauvegarder.' },
   { key: 'libre', id: 201, label: 'Repas libre (le matin du jour J)', unique: true },
-  { key: 'pesee', id: 104, label: 'Pesée du matin', titre: 'Forge · pesée', texte: 'Séance aujourd’hui ? Pèse-toi à la salle et note le résultat dans Corps.' },
+  { key: 'pesee', id: 104, label: 'Pesée du matin', titre: 'Forge · pesée', texte: 'Pèse-toi à jeun : la balance envoie ton poids à Forge toute seule.' },
 ];
 
 export const DEFAULT_RAPPELS = {
