@@ -487,8 +487,19 @@ const CAT_TAG = {
 const STEP = { proteine: 10, feculent: 10, legume: 25, laitier: 10, fruit: 10, gras: 5, boisson: 50, autre: 5, cheat: 100 };
 
 function composerState() {
-  if (!S.draft || S.draft.date !== viewDate) S.draft = { date: viewDate, meal: S.draft?.meal || 'midi', items: withOil([]) };
+  if (!S.draft || S.draft.date !== viewDate) {
+    S.draft = { date: viewDate, meal: S.draft?.meal || 'midi', items: withOil([]) };
+    reprendreRepas(S.draft);
+  }
   return S.draft;
+}
+
+// Repas déjà noté : le compositeur repart de ce qui a été mangé, chaque aliment dans son mode
+// (« Auto » s'il était calculé, « Fixé » sinon), pour ajouter un ingrédient oublié sans tout refaire.
+function reprendreRepas(d) {
+  const noted = St.getDay(S, d.date).meals[d.meal] || [];
+  d.items = noted.length ? noted.map(({ auto, ...i }) => (auto ? i : { ...i, locked: true })) : withOil([]);
+  d.repris = noted.length > 0;
 }
 
 // Tout ce qui compte hors du repas composé : ce qui est noté, plus les repas fixes prévus mais pas encore notés.
@@ -607,7 +618,8 @@ function renderComposer() {
     ${onlyOil ? '<p class="muted">Ajoute une protéine, un féculent et un légume, ou pars d’une idée. L’huile de cuisson est déjà comptée ; mets 0 si tu n’en utilises pas.</p>' : ''}${lines}
     <button class="btn-ajout btn-plein" data-action="open-add" data-meal="${d.meal}" data-mode="composer">+ Ajouter un aliment</button>
     <div class="actions secondaires">${d.items.length ? `<button class="btn-lien" data-action="c-assiette">Assiette du programme</button><button class="btn-lien" data-action="c-save-idea">Garder en idée</button><button class="btn-lien" data-action="c-clear">Vider</button>` : ''}<button class="btn-lien" data-action="r-tab" data-tab="idees">Voir les idées</button></div>
-    ${r && !onlyOil ? '<button class="btn-primaire btn-plein" style="margin-top:14px" data-action="c-eat">J’ai mangé ça</button>' : ''}
+    ${d.repris ? '<p class="small muted" style="margin-top:10px">Repris de ce que tu as noté : ajoute ce qui manque, les aliments en « Auto » s’adaptent. Puis valide pour mettre le repas à jour.</p>' : ''}
+    ${r && !onlyOil ? `<button class="btn-primaire btn-plein" style="margin-top:14px" data-action="c-eat">${d.repris ? 'Mettre à jour le repas' : 'J’ai mangé ça'}</button>` : ''}
   </section>
   <details class="card"><summary>Équivalences féculents du programme · ${equiv} kcal</summary>
     <p class="small muted">Assiette du programme : 150 g de viande ou poisson cru, 300 g de légumes, et l’une de ces portions de féculents.</p>
@@ -1192,7 +1204,7 @@ const actions = {
     render(); toast(`${f.name} ajouté.`);
   },
   'open-add': (el) => openAdd(el.dataset.meal, el.dataset.mode || 'day'),
-  'go-composer': (el) => { const d = composerState(); d.meal = el.dataset.meal; persist(); },
+  'go-composer': (el) => { const d = composerState(); if (d.meal !== el.dataset.meal || St.getDay(S, d.date).meals[el.dataset.meal]?.length) { d.meal = el.dataset.meal; reprendreRepas(d); } persist(); },
   'sheet-close': () => { stopScan(); sheetCtx = null; renderSheet(); },
   'scan-open': () => { sheetCtx.view = 'scan'; sheetCtx.code = ''; renderSheet(); },
   'scan-lookup': () => { stopScan(); doLookup(document.getElementById('scan-code').value); },
@@ -1340,7 +1352,7 @@ const actions = {
     S.favPinned = (S.favPinned || []).filter((x) => x !== el.dataset.food); persist(); renderSheet();
   },
   'fav-reset': () => { S.favHidden = []; persist(); render(); toast('Favoris masqués rétablis.'); },
-  'c-meal': (el) => { const d = composerState(); d.meal = el.dataset.meal; persist(); render(); },
+  'c-meal': (el) => { const d = composerState(); if (d.meal !== el.dataset.meal) { d.meal = el.dataset.meal; reprendreRepas(d); } persist(); render(); },
   'c-habit': (el) => {
     const h = habitualMeals(composerState().meal)[+el.dataset.i];
     composerState().items = withOil(h.ids.map((id) => ({ foodId: id, grams: 0 })));
@@ -1363,11 +1375,13 @@ const actions = {
   'c-eat': () => {
     const d = composerState();
     solveDraft();
-    const items = d.items.filter((i) => i.grams > 0).map(({ foodId, grams, sprays }) => (sprays ? { foodId, grams, sprays } : { foodId, grams }));
+    // « auto » garde le mode de l'aliment : en reprenant le repas, il redevient calculé.
+    const items = d.items.filter((i) => i.grams > 0).map(({ foodId, grams, sprays, locked }) => ({ foodId, grams, ...(sprays ? { sprays } : {}), ...(locked ? {} : { auto: true }) }));
     St.getDay(S, d.date).meals[d.meal] = items;
-    const meal = d.meal;
-    S.draft = { date: d.date, meal: meal === 'midi' ? 'soir' : 'midi', items: withOil([]) };
-    persist(); location.hash = '#jour'; toast(`${meal === 'midi' ? 'Midi' : 'Soir'} enregistré.`);
+    const meal = d.meal, repris = d.repris;
+    S.draft = { date: d.date, meal: meal === 'midi' ? 'soir' : 'midi' };
+    reprendreRepas(S.draft);
+    persist(); location.hash = '#jour'; toast(`${meal === 'midi' ? 'Midi' : 'Soir'} ${repris ? 'mis à jour' : 'enregistré'}.`);
   },
   'save-weight': () => {
     const v = num(document.getElementById('w-kg').value);
