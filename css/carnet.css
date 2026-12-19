@@ -8,7 +8,9 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--encre); color: var(--velin); font-family: var(--sans); font-size: 15px; }
 body { padding-bottom: calc(68px + env(safe-area-inset-bottom)); -webkit-tap-highlight-color: transparent; }
-main { max-width: 520px; margin: 0 auto; padding: 16px 16px 24px; }
+main { max-width: 520px; margin: 0 auto; padding: calc(16px + max(env(safe-area-inset-top), var(--safe-area-inset-top, 0px))) 16px 24px; }
+/* Bande opaque sous la barre d'état : le contenu ne défile plus sous l'heure. */
+body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: max(env(safe-area-inset-top), var(--safe-area-inset-top, 0px)); background: var(--encre); z-index: 20; pointer-events: none; }
 h1, h2, h3 { font-family: var(--serif); font-weight: 500; margin: 0; }
 h1 { font-size: 30px; letter-spacing: .3px; }
 h2 { font-size: 22px; }

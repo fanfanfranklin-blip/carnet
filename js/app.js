@@ -179,10 +179,22 @@ function quotasFor(date) {
     const manqueP = Math.max(0, Math.round(q[done].protein - s.p));
     if (Math.abs(ecart) >= 30 || manqueP >= 5) {
       q[other] = { ...q[other], propose: Math.max(250, q[other].kcal - ecart), ecart, from: done,
+        ecartRepas: Math.round(s.kcal - q[done].kcal), extras: Math.round(extras),
         protein: q[other].protein + Math.min(10, manqueP) };
     }
   }
   return q;
+}
+
+// D'où vient l'écart : le repas déjà noté et les extras, chacun avec son propre chiffre.
+function ecartTexte(q, maj) {
+  const sg = (n) => `${n > 0 ? '+' : ''}${fmt(n)} kcal`;
+  const repas = q.from === 'midi' ? 'midi' : 'soir';
+  const parts = [];
+  if (q.ecartRepas) parts.push(`${repas} ${sg(q.ecartRepas)}`);
+  if (q.extras) parts.push(`extras ${sg(q.extras)}`);
+  const t = parts.length ? `Déjà noté : ${parts.join(', ')}` : `${repas} déjà noté`;
+  return maj ? t[0].toUpperCase() + t.slice(1) : t[0].toLowerCase() + t.slice(1);
 }
 
 function dayTotals(date) {
@@ -424,7 +436,7 @@ function renderJour() {
     const favs = m.id === 'extra' ? favorites('extra', viewDate).slice(0, 4).map((f) =>
       `<button class="chip" data-action="quick-add" data-meal="extra" data-food="${f.id}">+ ${esc(f.unit ? '1 ' + f.unit.label : '')} ${esc(f.name)}</button>`).join('') : '';
     const qn = m.composable ? q[m.id] : null;
-    const note = qn?.propose && !items.length ? `<p class="small ecart">${qn.from === 'midi' ? 'Midi' : 'Soir'} déjà noté (${qn.ecart > 0 ? '+' : ''}${fmt(qn.ecart)} kcal) : ${m.label.toLowerCase()} calé sur ${fmt(qn.propose)} kcal au lieu de ${fmt(qn.kcal)}, pour rester dans ta journée.</p>` : '';
+    const note = qn?.propose && !items.length ? `<p class="small ecart">${ecartTexte(qn, true)}. ${m.label} calé sur ${fmt(qn.propose)} kcal au lieu de ${fmt(qn.kcal)}, pour rester dans ta journée.</p>` : '';
     return `<section class="card repas ${items.length ? 'rempli' : 'vide'}">
       <div class="repas-tete"><h3>${m.label}</h3><span class="num muted">${fmt(sum.kcal)}${quota} kcal · ${fmt(sum.p)} g P</span></div>
       ${note}<ul class="items">${items.map((it, i) => itemLine(it, m.id, i)).join('')}</ul>
@@ -585,7 +597,7 @@ function renderComposer() {
     <div class="small muted num" style="margin-top:6px">Glucides ${fmt(tot.g)} g · Lipides ${fmt(tot.l)} g</div>
     ${quota.cheat ? '<p class="small">Repas libre prévu : quota élargi.</p>' : ''}
     ${restNote}
-    ${quota.ecart && !quota.rest ? `<p class="small ecart">Calé sur ta journée : ${quota.from === 'midi' ? 'midi' : 'soir'} déjà noté ${quota.ecart > 0 ? '+' : ''}${fmt(quota.ecart)} kcal (quota de base ${fmt(quota.base)}).</p>` : ''}
+    ${quota.ecart && !quota.rest ? `<p class="small ecart">Calé sur ta journée : ${ecartTexte(quota, false)} (quota de base ${fmt(quota.base)}).</p>` : ''}
     ${r && !kOk && !onlyOil ? `<p class="small ecart">${delta > 0 ? 'Trop' : 'Pas assez'} : passe un aliment en « Auto » ou ajoute un féculent.</p>` : ''}
     ${r && !pOk && !onlyOil ? '<p class="small ecart">Ajoute ou augmente une protéine.</p>' : ''}
   </section>
