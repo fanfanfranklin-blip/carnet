@@ -167,23 +167,7 @@ function quotasFor(date) {
   const q = E.mealQuotas(t, dayType(date), fixedFor(date), S.profile);
   const c = cheatOn(date);
   if (c) q[c.meal] = { kcal: c.kcal, protein: q[c.meal].protein, cheat: true };
-  // Calage sur ce qui est déjà noté : si le midi ou le soir est rempli (et pas l'autre),
-  // l'autre repas reprend ce qui reste de la journée, extras compris.
-  const day = St.getDay(S, date);
-  const filled = (id) => (day.meals[id] || []).length > 0;
-  const extras = filled('extra') ? E.sumItems(day.meals.extra, foods).kcal : 0;
-  for (const [done, other] of [['midi', 'soir'], ['soir', 'midi']]) {
-    if (!filled(done) || filled(other)) continue;
-    const s = E.sumItems(day.meals[done], foods);
-    const ecart = Math.round(s.kcal - q[done].kcal + extras);
-    const manqueP = Math.max(0, Math.round(q[done].protein - s.p));
-    if (Math.abs(ecart) >= 30 || manqueP >= 5) {
-      q[other] = { ...q[other], propose: Math.max(250, q[other].kcal - ecart), ecart, from: done,
-        ecartRepas: Math.round(s.kcal - q[done].kcal), extras: Math.round(extras),
-        protein: q[other].protein + Math.min(10, manqueP) };
-    }
-  }
-  return q;
+  return E.calerRepas(q, St.getDay(S, date).meals, foods);
 }
 
 // D'où vient l'écart : le repas déjà noté et les extras, chacun avec son propre chiffre.
@@ -348,6 +332,12 @@ function reminders() {
   if (!S.pesesAuto && h < 13 && !S.weights.some((w) => w.date === viewDate)) out.push(['Pesée', Montre.Health ? 'active la lecture des pesées dans Corps : la balance enverra ton poids toute seule.' : 'pèse-toi à jeun, puis note le poids dans Corps.']);
   if (now.getDay() === 1 && !S.waist.some((w) => w.date === viewDate)) out.push(['Lundi', 'tour de taille à jeun, au nombril, ventre relâché.']);
   if (h >= 21.5 && day.steps == null) out.push(['Ce soir', Montre.Health ? 'ouvre Garmin Connect pour synchroniser, puis « Remplir depuis la montre » (en bas de page).' : 'saisis tes pas, calories actives et sommeil (en bas de page).']);
+  // Hier pas coché « saisie en entier » : sans cette réponse, la journée ne compte pas pour le recalage.
+  const hier = St.addDays(viewDate, -1), dh = S.days[hier];
+  if (hier >= S.startDate && dh && !dh.done && !dh.doneAsked && dayTotals(hier).kcal > 0) {
+    out.push(['Hier', `${fmt(dayTotals(hier).kcal)} kcal notées. Journée complète ? Elle comptera pour le recalage.`,
+      '<span class="actions"><button class="btn-primaire" data-action="hier-complet">Oui, complète</button><button data-action="day" data-d="-1">Compléter</button><button class="btn-lien" data-action="hier-non">Non</button></span>']);
+  }
   if (!S.waist.length) out.push(['Départ', 'mesure ton tour de taille pour fixer l’objectif de la sèche.']);
   if (!S.lastBackup || ord(St.today()) - ord(S.lastBackup) > 7) out.push(['Sauvegarde', S.lastBackup ? `la dernière date du ${dateLabel(S.lastBackup)}. Envoie une copie sur ton Drive ou par mail.` : 'tes données ne sont que sur ce téléphone. Envoie une copie sur ton Drive ou par mail.', '<button class="btn-lien" data-action="export">Sauvegarder maintenant</button>']);
   const c = S.cheats.find((x) => ord(x.date) - ord(viewDate) === 1);
@@ -1226,6 +1216,8 @@ const num = E.parseNum;
 
 const actions = {
   'day': (el) => { viewDate = St.addDays(viewDate, +el.dataset.d); render(); },
+  'hier-complet': () => { St.getDay(S, St.addDays(St.today(), -1)).done = true; persist(); render(); toast('Hier compté pour le recalage.'); },
+  'hier-non': () => { St.getDay(S, St.addDays(St.today(), -1)).doneAsked = true; persist(); render(); },
   'restore-prev': () => {
     const prev = St.previousCopy(); if (!prev) return;
     const lost = lostDays(prev.state);

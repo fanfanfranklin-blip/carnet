@@ -397,6 +397,27 @@ test('% de gras : moyenne sur 7 jours comparée à la 1re semaine de sèche', ()
   eq(Eng.fatProgress(w.slice(0, 3)).mature, false, 'moins d’une semaine');
 });
 
+// Calage du soir sur le midi déjà noté (captures du 19/12 : midi 480 pour 460, extras 96).
+const qCal = { midi: { kcal: 460, protein: 45 }, soir: { kcal: 458, protein: 45 } };
+const midi480 = [{ foodId: 'poulet', grams: 170 }, { foodId: 'pdt', grams: 190 }, { foodId: 'haricots_verts', grams: 275 }, { foodId: 'clementine', grams: 70 }, { foodId: 'huile_olive', grams: 3, sprays: 5 }];
+test('Calage : midi et extras séparés dans l’écart du soir', () => {
+  const mid = Math.round(sumItems(midi480, foods).kcal), ext = [{ foodId: 'coca_zero', grams: 330 }, { foodId: 'pomme', grams: 180 }];
+  const ex = Math.round(sumItems(ext, foods).kcal);
+  const q = Eng.calerRepas(qCal, { midi: midi480, extra: ext }, foods);
+  eq(q.soir.ecartRepas, mid - 460, 'écart du midi'); eq(q.soir.extras, ex, 'extras');
+  eq(q.soir.ecart, q.soir.ecartRepas + q.soir.extras, 'total'); eq(q.soir.propose, 458 - q.soir.ecart, 'soir proposé');
+  eq(q.midi.propose, undefined, 'midi inchangé');
+});
+test('Calage : rien si le soir est déjà noté, ou si l’écart est petit', () => {
+  eq(Eng.calerRepas(qCal, { midi: midi480, soir: midi480 }, foods).soir.propose, undefined, 'soir noté');
+  const juste = Eng.calerRepas({ midi: { kcal: 400, protein: 0 }, soir: { kcal: 500, protein: 40 } }, { midi: [{ foodId: 'poulet', grams: 360 }] }, foods);
+  eq(juste.soir.propose, undefined, 'écart < 30 kcal');
+});
+test('Calage : soir jamais sous 250 kcal, protéines rattrapées (10 g au plus)', () => {
+  const q = Eng.calerRepas({ midi: { kcal: 300, protein: 60 }, soir: { kcal: 400, protein: 40 } }, { midi: [{ foodId: 'huile_olive', grams: 60 }] }, foods);
+  eq(q.soir.propose, 250); eq(q.soir.protein, 50);
+});
+
 const ok = results.filter((r) => r.ok).length;
 out.innerHTML = `<h1>${ok} / ${results.length} tests réussis</h1>` + results.map((r) =>
   `<p class="${r.ok ? 'ok' : 'ko'}">${r.ok ? 'OK' : 'ÉCHEC'} — ${r.name}${r.msg ? ' : ' + r.msg : ''}</p>`).join('');

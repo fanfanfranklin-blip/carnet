@@ -104,6 +104,27 @@ export function mealQuotas(targets, dayType, fixed, p) {
 }
 
 // Constructeur de repas : calcule les grammes des aliments non verrouillés pour tomber sur le quota.
+// Calage sur ce qui est déjà noté : si le midi ou le soir est rempli (et pas l'autre),
+// l'autre repas reprend ce qui reste de la journée, extras compris.
+// L'écart est détaillé : ecartRepas (le repas noté) + extras = ecart.
+export function calerRepas(quotas, meals, foods) {
+  const q = { ...quotas };
+  const filled = (id) => (meals[id] || []).length > 0;
+  const extras = filled('extra') ? sumItems(meals.extra, foods).kcal : 0;
+  for (const [done, other] of [['midi', 'soir'], ['soir', 'midi']]) {
+    if (!q[done] || !q[other] || !filled(done) || filled(other)) continue;
+    const s = sumItems(meals[done], foods);
+    const ecart = Math.round(s.kcal - q[done].kcal + extras);
+    const manqueP = Math.max(0, Math.round(q[done].protein - s.p));
+    if (Math.abs(ecart) >= 30 || manqueP >= 5) {
+      q[other] = { ...q[other], propose: Math.max(250, q[other].kcal - ecart), ecart, from: done,
+        ecartRepas: Math.round(s.kcal - q[done].kcal), extras: Math.round(extras),
+        protein: q[other].protein + Math.min(10, manqueP) };
+    }
+  }
+  return q;
+}
+
 export function solveMeal(items, quota, foods, opts = {}) {
   const defaultProtein = opts.defaultProtein ?? 150;
   const defaultVeg = opts.defaultVeg ?? 200;
