@@ -1,0 +1,4 @@
+# Une seule convention de fin de ligne (LF), quel que soit le poste.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
