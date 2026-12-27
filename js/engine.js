@@ -93,7 +93,13 @@ export function sumItems(items, foods) {
 
 // Quotas du midi et du soir, une fois retirés les repas fixes de la journée.
 // fixed = { kcal, p } des repas types (petit-déj, après séance, goûter).
-export function mealQuotas(targets, dayType, fixed, p) {
+// saute : repas fixe sauté ce jour-là (le goûter) ; ses calories et protéines vont moitié au midi, moitié au soir.
+export function mealQuotas(targets, dayType, fixed, p, saute = null) {
+  if (saute && (saute.kcal > 0 || saute.p > 0)) {
+    const q = mealQuotas(targets, dayType, { kcal: fixed.kcal + saute.kcal, p: fixed.p + saute.p }, p);
+    const k = Math.round(saute.kcal / 2), pr = Math.ceil(saute.p / 2);
+    return { midi: { kcal: q.midi.kcal + k, protein: q.midi.protein + pr }, soir: { kcal: q.soir.kcal + Math.round(saute.kcal) - k, protein: q.soir.protein + pr } };
+  }
   const remaining = Math.max(0, targets.kcal - fixed.kcal);
   const share = dayType === 'on' ? p.midiShareOn : p.midiShareOff;
   const midi = round5(remaining * share);

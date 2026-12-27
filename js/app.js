@@ -148,11 +148,19 @@ function mealsOf(date) {
 
 function templateFor(mealId) { return S.templates.find((t) => t.meal === mealId); }
 
+// Goûter décoché pour ce jour (pas d'œuf ni de HiPro) : sa part va au midi et au soir.
+const gouterSaute = (date) => !!S.days[date]?.sansGouter;
+function gouterPart() {
+  const tpl = templateFor('gouter');
+  const s = tpl ? E.sumItems(tpl.items, foods) : { kcal: 0, p: 0 };
+  return { kcal: Math.round(s.kcal), p: Math.round(s.p) };
+}
+
 function fixedFor(date) {
   const day = St.getDay(S, date);
   let kcal = 0, p = 0;
   for (const m of mealsOf(date)) {
-    if (m.composable) continue;
+    if (m.composable || (m.id === 'gouter' && gouterSaute(date))) continue;
     const items = day.meals[m.id];
     let tot = { kcal: 0, p: 0 };
     if (items && items.length) tot = E.sumItems(items, foods);
@@ -164,7 +172,7 @@ function fixedFor(date) {
 
 function quotasFor(date) {
   const t = targetsFor(date, { withCheat: false });
-  const q = E.mealQuotas(t, dayType(date), fixedFor(date), S.profile);
+  const q = E.mealQuotas(t, dayType(date), fixedFor(date), S.profile, gouterSaute(date) ? gouterPart() : null);
   const c = cheatOn(date);
   if (c) q[c.meal] = { kcal: c.kcal, protein: q[c.meal].protein, cheat: true };
   return E.calerRepas(q, St.getDay(S, date).meals, foods);
@@ -438,6 +446,12 @@ function renderJour() {
   const rem = reminders();
 
   const meals = mealsOf(viewDate).map((m) => {
+    if (m.id === 'gouter' && gouterSaute(viewDate)) {
+      const g = gouterPart();
+      return `<section class="card repas vide saute"><div class="repas-tete"><h3>${m.label}</h3>
+        <label class="coche"><input type="checkbox" data-action="gouter-toggle"> Goûter aujourd’hui</label></div>
+        <p class="small muted">Pas de goûter aujourd’hui : ${g.kcal ? `+${fmt(Math.round(g.kcal / 2))} kcal et +${fmt(Math.ceil(g.p / 2))} g de protéines au midi et au soir.` : 'sa part va au midi et au soir.'}</p></section>`;
+    }
     const items = day.meals[m.id] || [];
     const sum = E.sumItems(items, foods);
     const tpl = templateFor(m.id);
@@ -458,6 +472,7 @@ function renderJour() {
     const note = qn?.propose && !items.length ? `<p class="small ecart">${ecartTexte(qn, true)}. ${m.label} calé sur ${fmt(qn.propose)} kcal au lieu de ${fmt(qn.kcal)}, pour rester dans ta journée.</p>` : '';
     return `<section class="card repas ${items.length ? 'rempli' : 'vide'}">
       <div class="repas-tete"><h3>${m.label}</h3><span class="num muted">${fmt(sum.kcal)}${quota} kcal · ${fmt(sum.p)} g P</span></div>
+      ${m.id === 'gouter' ? '<label class="coche"><input type="checkbox" data-action="gouter-toggle" checked> Goûter aujourd’hui</label>' : ''}
       ${note}<ul class="items">${items.map((it, i) => itemLine(it, m.id, i)).join('')}</ul>
       ${favs ? `<div class="actions">${favs}</div>` : ''}<div class="actions">${actions.join('')}</div></section>`;
   }).join('');
@@ -527,7 +542,7 @@ function restOfDay(date, mealId) {
   const items = [], reserved = [], keep = [];
   const cheat = cheatOn(date), quotas = quotasFor(date);
   for (const m of mealsOf(date)) {
-    if (m.id === mealId) continue;
+    if (m.id === mealId || (m.id === 'gouter' && gouterSaute(date))) continue;
     const list = day.meals[m.id] || [];
     if (list.length) items.push(...list);
     else if (cheat && cheat.meal === m.id) keep.push({ label: `${m.label} (repas libre)`, kcal: cheat.kcal, p: cheat.kcal * 0.12 / 4, l: cheat.kcal * 0.35 / 9 });
@@ -1232,6 +1247,15 @@ const actions = {
   },
   'restore-dismiss': () => { if (!confirm(St.rescueSaved() ? 'Repartir d’un carnet vide ? La copie brute reste gardée sur le téléphone.' : 'Repartir d’un carnet vide ? Aucune copie n’a pu être gardée : les anciennes données seront perdues.')) return; delete S.restoreOffer; blockSave = false; persist(); render(); },
   'set-type': (el) => { const d = St.getDay(S, viewDate); d.type = el.dataset.type; d.typeSource = 'manuel'; persist(); render(); },
+  'gouter-toggle': () => {
+    const day = St.getDay(S, viewDate);
+    if (day.sansGouter) delete day.sansGouter;
+    else {
+      if ((day.meals.gouter || []).length && !confirm('Retirer le goûter déjà noté ? Sa part ira au midi et au soir.')) { render(); return; }
+      day.sansGouter = true; delete day.meals.gouter;
+    }
+    persist(); render();
+  },
   'add-template': (el) => {
     const t = templateFor(el.dataset.meal);
     St.getDay(S, viewDate).meals[el.dataset.meal] = structuredClone(t.items);
@@ -1609,6 +1633,8 @@ document.addEventListener('keydown', (e) => {
 
 document.addEventListener('change', (e) => {
   const el = e.target;
+  // Cases à cocher avec une action (goûter, courses) : le clic les ignore, on agit au changement.
+  if (el.type === 'checkbox' && actions[el.dataset.action]) { actions[el.dataset.action](el); return; }
   if (el.dataset.rappelHeure) {
     if (!/^\d{2}:\d{2}$/.test(el.value)) { render(); return; }
     S.rappels[el.dataset.rappelHeure].heure = el.value; persist(); syncRappels(true); return;

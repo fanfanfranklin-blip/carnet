@@ -418,6 +418,21 @@ test('Calage : soir jamais sous 250 kcal, protéines rattrapées (10 g au plus)'
   eq(q.soir.propose, 250); eq(q.soir.protein, 50);
 });
 
+test('Goûter sauté : 160 kcal et 21 g de protéines répartis moitié midi, moitié soir', () => {
+  const t = dailyTargets(p, 'off'), fixe = { kcal: 566, p: 36 }, g = { kcal: 160, p: 21 };
+  const avec = mealQuotas(t, 'off', { kcal: fixe.kcal + g.kcal, p: fixe.p + g.p }, p);
+  const sans = mealQuotas(t, 'off', fixe, p, g);
+  eq(sans.midi.kcal - avec.midi.kcal, 80, 'midi'); eq(sans.soir.kcal - avec.soir.kcal, 80, 'soir');
+  eq(sans.midi.protein - avec.midi.protein, 11, 'protéines midi'); eq(sans.soir.protein - avec.soir.protein, 11, 'protéines soir');
+  eq(sans.midi.kcal + sans.soir.kcal + fixe.kcal, t.kcal, 'journée inchangée');
+});
+test('Goûter sauté en jour de séance : moitié-moitié aussi (pas la part midi habituelle)', () => {
+  const t = dailyTargets(p, 'on'), fixe = { kcal: 700, p: 40 }, g = { kcal: 161, p: 21 };
+  const avec = mealQuotas(t, 'on', { kcal: fixe.kcal + g.kcal, p: fixe.p + g.p }, p);
+  const sans = mealQuotas(t, 'on', fixe, p, g);
+  eq(sans.midi.kcal - avec.midi.kcal, 81); eq(sans.soir.kcal - avec.soir.kcal, 80);
+});
+
 const ok = results.filter((r) => r.ok).length;
 out.innerHTML = `<h1>${ok} / ${results.length} tests réussis</h1>` + results.map((r) =>
   `<p class="${r.ok ? 'ok' : 'ko'}">${r.ok ? 'OK' : 'ÉCHEC'} — ${r.name}${r.msg ? ' : ' + r.msg : ''}</p>`).join('');
