@@ -39,6 +39,7 @@ export const FOODS = [
   F('baguette', 'Baguette', 'feculent', 270, 9, 55, 1.5, 3),
   F('farine', 'Farine de blé', 'feculent', 350, 10, 72, 1.2, 3),
   F('farine_avoine', "Farine / flocons d'avoine", 'feculent', 370, 13, 60, 7, 10),
+  F('maizena', 'Maïzena (fécule de maïs)', 'feculent', 355, 0.3, 87, 0.1, 0.9, { unit: { label: 'c. à soupe', grams: 10 } }),
 
   // Légumes
   F('brocolis', 'Brocolis (cuits)', 'legume', 34, 2.8, 4, 0.4, 3),
