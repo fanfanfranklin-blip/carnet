@@ -433,6 +433,27 @@ test('Goûter sauté en jour de séance : moitié-moitié aussi (pas la part mid
   eq(sans.midi.kcal - avec.midi.kcal, 81); eq(sans.soir.kcal - avec.soir.kcal, 80);
 });
 
+test('Pause : bornes comprises', () => {
+  const pa = { debut: '2026-12-27', fin: '2027-01-03' };
+  eq(Eng.inPause(pa, '2026-12-26'), false); eq(Eng.inPause(pa, '2026-12-27'), true);
+  eq(Eng.inPause(pa, '2027-01-03'), true); eq(Eng.inPause(pa, '2027-01-04'), false); eq(Eng.inPause(null, '2027-01-01'), false);
+});
+test('Nouveau départ : l’avant est retiré, le jour J et les réglages restent, l’original est intact', () => {
+  const s = { profile: { poids: 70 }, templates: [1], customFoods: [2], days: { '2027-01-03': {}, '2027-01-04': { done: true } },
+    weights: [{ date: '2027-01-03' }, { date: '2027-01-04' }], waist: [{ date: '2026-12-21' }], reprises: [], cheats: [{ date: '2027-01-09' }], adjustments: [{ date: '2026-12-20' }],
+    pause: { debut: '2026-12-27', fin: '2027-01-03', reset: true } };
+  const n = St.freshStart(s, '2027-01-04');
+  eq(Object.keys(n.days).join(), '2027-01-04'); eq(n.weights.length, 1); eq(n.waist.length, 0); eq(n.cheats.length, 1); eq(n.adjustments.length, 0);
+  eq(n.profile.poids, 70); eq(n.templates.length, 1); eq(n.pause.reset, false); eq(n.startDate, '2027-01-04');
+  eq(Object.keys(s.days).length, 2); eq(s.pause.reset, true);
+});
+test('Rappels en pause : une seule notification, le matin de la reprise', () => {
+  const pause = { debut: '2026-12-27', fin: '2027-01-03', reset: true };
+  const r = R.planRappels(R.DEFAULT_RAPPELS, { pause, now: new Date('2026-12-28T10:00:00') });
+  eq(r.length, 1); eq(St.iso(r[0].schedule.at), '2027-01-04');
+  eq(R.planRappels(R.DEFAULT_RAPPELS, { pause, now: new Date('2027-01-04T10:00:00') }).length > 1, true);
+});
+
 const ok = results.filter((r) => r.ok).length;
 out.innerHTML = `<h1>${ok} / ${results.length} tests réussis</h1>` + results.map((r) =>
   `<p class="${r.ok ? 'ok' : 'ko'}">${r.ok ? 'OK' : 'ÉCHEC'} — ${r.name}${r.msg ? ' : ' + r.msg : ''}</p>`).join('');

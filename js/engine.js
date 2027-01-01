@@ -40,6 +40,9 @@ export function finSeche(waist, cible, poidsAt) {
   return null;
 }
 
+// Pause (fêtes, vacances) : { debut, fin, reset }, bornes comprises. Ni cible ni recalage ces jours-là.
+export const inPause = (pause, date) => !!pause && date >= pause.debut && date <= pause.fin;
+
 // Cibles d'une journée : calories et macros, selon la phase du jour.
 export function dailyTargets(p, dayType, date) {
   let kcal = bmr(p) * p.coefActivite - ecartPhase(p, phaseAt(p, date).type) + (p.ajustement || 0);

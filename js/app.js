@@ -81,6 +81,48 @@ function overshootCard(day, rest) {
     <button class="btn-lien" data-action="ov-ignore">Passer outre</button></div></section>`;
 }
 
+// ---------- Pause et nouveau départ ----------
+
+const paused = (date) => E.inPause(S.pause, date);
+// Pause finie avec nouveau départ demandé : date à partir de laquelle on garde les données.
+const departPret = () => (S.pause?.reset && St.today() > S.pause.fin ? St.addDays(S.pause.fin, 1) : null);
+const DEPART_KEY = 'carnet.v1.avant-depart';
+
+function departCard() {
+  const d = departPret();
+  if (!d) return '';
+  return `<section class="card alerte"><h3>Nouveau départ</h3>
+    <p>La pause est finie. On repart à zéro à compter ${esc(dateWith(d, 'du', true))} ?</p>
+    <p class="small muted">Effacés : journées, pesées, tours de taille et bilans d’avant cette date. Gardés : profil, phases, repas types, aliments et recettes. L’ancien carnet est archivé, tu pourras le reprendre depuis Réglages.</p>
+    <div class="actions"><button class="btn-primaire" data-action="depart">Repartir à zéro</button><button class="btn-lien" data-action="depart-non">Garder mes données</button></div></section>`;
+}
+
+function pauseCard() {
+  return `<section class="card note"><h3>Pause</h3>
+    <p>Forge te laisse tranquille jusqu’${esc(dateWith(S.pause.fin, 'au'))} : pas d’objectif, pas de recalage, pas de rappel.</p>
+    <p class="small muted">${S.pause.reset ? `Nouveau départ prévu ${esc(dateWith(St.addDays(S.pause.fin, 1), 'le'))}.` : `Reprise ${esc(dateWith(St.addDays(S.pause.fin, 1), 'le'))}, avec tes données actuelles.`}</p>
+    <div class="actions"><button class="btn-lien" data-action="pause-stop">Reprendre maintenant</button></div></section>`;
+}
+
+function pauseReglages() {
+  const t = St.today(), p = S.pause;
+  let archive = false;
+  try { archive = !!localStorage.getItem(DEPART_KEY); } catch { /* stockage indisponible */ }
+  const undo = archive && S.depart ? `<p class="small muted">Dernier nouveau départ : ${esc(dateLabel(S.depart).toLowerCase())}.</p><button class="btn-lien small" data-action="depart-annuler">Reprendre l’ancien carnet</button>` : '';
+  if (p && p.fin >= t) {
+    return `<section class="card"><h3>Pause</h3><p>${p.debut > t ? 'Prévue' : 'En cours'} : ${esc(dateWith(p.debut, 'du', true))} ${dateLabel(p.fin) === 'Demain' ? 'à demain' : dateLabel(p.fin) === "Aujourd'hui" ? 'à aujourd’hui' : `au ${esc(dateLabel(p.fin))}`}${p.reset ? ', puis nouveau départ' : ''}.</p>
+      <button data-action="pause-stop">${p.debut > t ? 'Annuler la pause' : 'Reprendre maintenant'}</button>${undo}</section>`;
+  }
+  // Fin proposée : la veille de la prochaine phase si elle est proche, sinon une semaine.
+  const nx = E.nextPhase(S.profile, t);
+  const fin = nx && ord(nx.debut) - ord(t) <= 21 && nx.debut > St.addDays(t, 1) ? St.addDays(nx.debut, -1) : St.addDays(t, 6);
+  return `<section class="card"><h3>Pause</h3><p class="legende">Fêtes, vacances : ni objectif, ni recalage, ni rappel.</p>
+    <div class="grille2" style="margin-top:10px"><div><label for="pa-debut">Du</label><input type="date" id="pa-debut" value="${t}"></div>
+      <div><label for="pa-fin">Au (inclus)</label><input type="date" id="pa-fin" value="${fin}"></div></div>
+    <label class="row" style="margin-top:10px;gap:8px"><input type="checkbox" id="pa-reset" style="width:auto" checked> Repartir à zéro à la fin</label>
+    <button class="btn-primaire btn-plein" style="margin-top:10px" data-action="pause-start">Mettre en pause</button>${undo}</section>`;
+}
+
 const dayType = (date) => St.getDay(S, date).type || 'off';
 
 // Écarts qui gonflent la balance (60 derniers jours) : repas libres, et journées notées à +400 kcal ou plus
@@ -93,6 +135,8 @@ function ecartDates() {
     const eaten = dayTotals(d).kcal;
     if (eaten && E.isWaterEcart(eaten, E.dailyTargets(S.profile, dayType(d), d).kcal)) out.add(d);
   }
+  // Pause : repas non notés, donc pesées de la pause et des 3 jours suivants mises de côté.
+  if (S.pause) for (let d = S.pause.debut; d <= S.pause.fin && d <= today; d = St.addDays(d, 1)) if (ord(today) - ord(d) <= 60) out.add(d);
   return [...out].sort();
 }
 // Pesées des 3 jours qui suivent un écart : de l'eau, pas de la graisse.
@@ -233,6 +277,7 @@ function habitualMeals(mealId) {
 function mergeWeights(list) {
   let n = 0;
   for (const w of list) {
+    if (S.depart && w.date < S.depart) continue; // avant le nouveau départ
     const i = S.weights.findIndex((x) => x.date === w.date), old = S.weights[i];
     const rec = { date: w.date, value: w.value, fat: w.fat, muscle: null, water: null, source: 'hc', scale: w.scale, src: w.src };
     if (!old) { S.weights.push(rec); n++; continue; }
@@ -283,7 +328,7 @@ async function runDetect(demander, quiet) {
     const found = E.seancesByDay(await Montre.readWorkouts(7, demander));
     const changed = [];
     for (const [date, info] of Object.entries(found)) {
-      if (date > St.today()) continue;
+      if (date > St.today() || (S.depart && date < S.depart)) continue;
       const day = St.getDay(S, date);
       day.seance = info;
       if (day.type == null) { day.type = 'on'; day.typeSource = 'montre'; changed.push(date); }
@@ -317,7 +362,7 @@ let notifState = null; // 'ok' | 'refus' | 'absent', connu après la première p
 // Reprogramme les notifications d'après les réglages ; message seulement quand on vient de les toucher.
 async function syncRappels(parle = false) {
   try {
-    const r = await Rappels.programmer(S.rappels, { demander: parle, cheats: S.cheats });
+    const r = await Rappels.programmer(S.rappels, { demander: parle, cheats: S.cheats, pause: S.pause });
     const changed = r !== notifState; notifState = r;
     if (changed && location.hash === '#reglages') render();
     if (parle) toast(r === 'ok' ? 'Rappels programmés.' : r === 'refus' ? 'Notifications refusées : autorise-les pour Forge dans les paramètres Android.' : '');
@@ -332,7 +377,7 @@ function restoreBanner() {
 }
 
 function reminders() {
-  if (viewDate !== St.today()) return [];
+  if (viewDate !== St.today() || paused(viewDate) || departPret()) return [];
   const out = [];
   const now = new Date();
   const h = now.getHours() + now.getMinutes() / 60;
@@ -342,7 +387,7 @@ function reminders() {
   if (h >= 21.5 && day.steps == null) out.push(['Ce soir', Montre.Health ? 'ouvre Garmin Connect pour synchroniser, puis « Remplir depuis la montre » (en bas de page).' : 'saisis tes pas, calories actives et sommeil (en bas de page).']);
   // Hier pas coché « saisie en entier » : sans cette réponse, la journée ne compte pas pour le recalage.
   const hier = St.addDays(viewDate, -1), dh = S.days[hier];
-  if (hier >= S.startDate && dh && !dh.done && !dh.doneAsked && dayTotals(hier).kcal > 0) {
+  if (hier >= S.startDate && !paused(hier) && dh && !dh.done && !dh.doneAsked && dayTotals(hier).kcal > 0) {
     out.push(['Hier', `${fmt(dayTotals(hier).kcal)} kcal notées. Journée complète ? Elle comptera pour le recalage.`,
       '<span class="actions"><button class="btn-primaire" data-action="hier-complet">Oui, complète</button><button data-action="day" data-d="-1">Compléter</button><button class="btn-lien" data-action="hier-non">Non</button></span>']);
   }
@@ -374,7 +419,7 @@ const maintFor = (date) => E.maintenance(S.profile, dayType(date), S.days[date]?
 const signed = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${fmt(Math.abs(n))}`;
 const weekday = (date) => new Date(date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long' });
 // Journée comptée dans le bilan : saisie, et finie (aujourd'hui seulement une fois marqué complet).
-const counted = (d) => (d < St.today() || (d === St.today() && !!S.days[d]?.done)) && dayTotals(d).kcal > 0;
+const counted = (d) => (d < St.today() || (d === St.today() && !!S.days[d]?.done)) && !paused(d) && dayTotals(d).kcal > 0;
 
 function balanceCard(date) {
   const eaten = dayTotals(date).kcal, m = maintFor(date), goal = targetsFor(date).kcal, band = E.MAINTIEN_BAND;
@@ -400,7 +445,7 @@ function weekCard(end) {
   const dates = Array.from({ length: 7 }, (_, i) => St.addDays(end, -6 + i));
   const today = St.today();
   const dots = dates.map((d) => {
-    const eaten = d <= today ? dayTotals(d).kcal : 0;
+    const eaten = d <= today && !paused(d) ? dayTotals(d).kcal : 0;
     if (!eaten) return `<div class="bj-jour"><span>${shortDay(d)}</span><i class="bj-pastille vide" aria-hidden="true">·</i><span class="num">—</span></div>`;
     const z = E.energyZone(eaten, maintFor(d));
     const live = !counted(d);
@@ -444,6 +489,7 @@ function renderJour() {
   const q = quotasFor(viewDate);
   const rest = t.kcal - tot.kcal;
   const rem = reminders();
+  const enPause = paused(viewDate);
 
   const meals = mealsOf(viewDate).map((m) => {
     if (m.id === 'gouter' && gouterSaute(viewDate)) {
@@ -456,19 +502,20 @@ function renderJour() {
     const sum = E.sumItems(items, foods);
     const tpl = templateFor(m.id);
     let quota = '';
-    if (m.composable) {
+    if (enPause) quota = '';
+    else if (m.composable) {
       const qq = q[m.id];
       quota = ` / ${fmt(qq.propose ?? qq.kcal)}${qq.cheat ? ' · repas libre' : ''}`;
     } else if (tpl) quota = ` / ${fmt(E.sumItems(tpl.items, foods).kcal)}`;
     const actions = [];
     if (!items.length && tpl) actions.push(`<button class="btn-primaire" data-action="add-template" data-meal="${m.id}">+ ${esc(tpl.name)}</button>`);
-    if (m.composable) actions.push(`<a class="btn ${items.length ? '' : 'btn-primaire'}" href="#composer" data-action="go-composer" data-meal="${m.id}">Composer</a>`);
+    if (m.composable && !enPause) actions.push(`<a class="btn ${items.length ? '' : 'btn-primaire'}" href="#composer" data-action="go-composer" data-meal="${m.id}">Composer</a>`);
     actions.push(`<button data-action="open-add" data-meal="${m.id}">+ Aliment</button>`);
     const same = tpl && JSON.stringify(items.map((x) => [x.foodId, x.grams])) === JSON.stringify(tpl.items.map((x) => [x.foodId, x.grams]));
     if (!m.composable && m.id !== 'extra' && items.length && !same) actions.push(`<button class="btn-lien small" data-action="save-template" data-meal="${m.id}">En faire mon repas type</button>`);
     const favs = m.id === 'extra' ? favorites('extra', viewDate).slice(0, 4).map((f) =>
       `<button class="chip" data-action="quick-add" data-meal="extra" data-food="${f.id}">+ ${esc(f.unit ? '1 ' + f.unit.label : '')} ${esc(f.name)}</button>`).join('') : '';
-    const qn = m.composable ? q[m.id] : null;
+    const qn = m.composable && !enPause ? q[m.id] : null;
     const note = qn?.propose && !items.length ? `<p class="small ecart">${ecartTexte(qn, true)}. ${m.label} calé sur ${fmt(qn.propose)} kcal au lieu de ${fmt(qn.kcal)}, pour rester dans ta journée.</p>` : '';
     return `<section class="card repas ${items.length ? 'rempli' : 'vide'}">
       <div class="repas-tete"><h3>${m.label}</h3><span class="num muted">${fmt(sum.kcal)}${quota} kcal · ${fmt(sum.p)} g P</span></div>
@@ -477,10 +524,20 @@ function renderJour() {
       ${favs ? `<div class="actions">${favs}</div>` : ''}<div class="actions">${actions.join('')}</div></section>`;
   }).join('');
 
+  if (enPause) {
+    app.innerHTML = `
+    <div class="head"><div><p class="legende">En pause</p><h1>${esc(dateLabel(viewDate))}</h1></div>
+      <div class="daynav"><button data-action="day" data-d="-1" aria-label="Jour précédent">‹</button><button data-action="day" data-d="1" aria-label="Jour suivant">›</button></div></div>
+    ${S.restoreOffer ? restoreBanner() : ''}${departCard()}
+    ${viewDate <= St.today() && S.pause.fin >= St.today() ? pauseCard() : ''}
+    <details class="card"${tot.kcal ? ' open' : ''}><summary>Noter un repas quand même</summary>${meals}</details>`;
+    return;
+  }
+
   app.innerHTML = `
   <div class="head"><div><p class="legende">${t.cheat ? 'Jour de repas libre' : day.type === 'on' ? 'Jour de séance' : day.type === 'off' ? 'Jour de repos' : 'Type de jour à choisir'}</p><h1>${esc(dateLabel(viewDate))}</h1></div>
     <div class="daynav"><button data-action="day" data-d="-1" aria-label="Jour précédent">‹</button><button data-action="day" data-d="1" aria-label="Jour suivant">›</button></div></div>
-  ${S.restoreOffer ? restoreBanner() : ''}
+  ${S.restoreOffer ? restoreBanner() : ''}${departCard()}
   ${rem.length ? `<div class="rappel"><ul>${rem.map(([b, txt, btn]) => `<li><b>${esc(b)}</b> · ${esc(txt)}${btn ? ` ${btn}` : ''}</li>`).join('')}</ul></div>` : ''}
   <section class="card${day.type ? '' : ' alerte'}"><div class="row between"><span>Séance ce matin ?</span>
     <div class="segment"><button class="${day.type === 'on' ? 'on' : ''}" data-action="set-type" data-type="on">Oui</button><button class="${day.type === 'off' ? 'on' : ''}" data-action="set-type" data-type="off">Non</button></div></div>
@@ -865,24 +922,28 @@ function weightAvgAround(date, water = waterSet()) {
 function analysis(ecarts = ecartDates()) {
   const end = St.today();
   const days = Array.from({ length: 28 }, (_, i) => St.addDays(end, -27 + i));
-  const complete = days.filter((d) => S.days[d]?.done).map((d) => ({ date: d, kcal: dayTotals(d).kcal }));
+  // Une pause coupe l'historique : on ne mesure pas la dépense à cheval sur des jours non notés.
+  const apres = S.pause && S.pause.debut <= end ? S.pause.fin : '';
+  const complete = days.filter((d) => d > apres && S.days[d]?.done).map((d) => ({ date: d, kcal: dayTotals(d).kcal }));
   // Une seule balance dans le calcul : la maison dès qu'elle a des pesées (un autre zéro fausserait la pente).
-  const weights = E.refWeights(S.weights).filter((p) => ord(p.date) > ord(end) - 28).sort((a, b) => a.date.localeCompare(b.date));
+  const weights = E.refWeights(S.weights).filter((p) => ord(p.date) > ord(end) - 28 && p.date > apres).sort((a, b) => a.date.localeCompare(b.date));
   const est = E.estimateTdee(complete, weights, { exclude: E.waterDates(ecarts) });
   const avgTarget = complete.length ? complete.reduce((s, d) => s + targetsFor(d.date, { withCheat: false }).kcal, 0) / complete.length : 0;
   // Juste après un écart, la balance ment : pas de proposition tant que l'eau n'est pas repartie.
   // Après un changement de phase, les cibles des 28 jours ne sont plus comparables : 14 jours de pause.
   const ph = E.phaseAt(S.profile, end);
   const phaseWait = ph.debut && ord(end) - ord(ph.debut) < 14 ? St.addDays(ph.debut, 14) : null;
-  const wait = phaseWait || (est && !est.fallback ? E.waitAfterEcart(weights.at(-1)?.date, ecarts) : null);
+  const pauseWait = paused(end) ? St.addDays(S.pause.fin, 1) : null;
+  const wait = pauseWait || phaseWait || (est && !est.fallback ? E.waitAfterEcart(weights.at(-1)?.date, ecarts) : null);
   const prop = wait ? null : E.proposeAdjustment(S.profile, est, avgTarget, end);
-  return { complete, weights, est, prop, wait, phaseWait: !!phaseWait };
+  return { complete, weights, est, prop, wait, pauseWait: !!pauseWait, phaseWait: !!phaseWait };
 }
 
 function verdict(week, avgK, avgP, avgT, target, wNow, wPrev, water = waterSet()) {
+  if (paused(St.today())) return ['En pause : pas de verdict. Profite, on reprend après.'];
   const out = [];
   const pt = targetsFor(St.today()).protein;
-  const incomplete = week.filter((d) => d >= S.startDate && d < St.today() && !S.days[d]?.done).length;
+  const incomplete = week.filter((d) => d >= S.startDate && d < St.today() && !paused(d) && !S.days[d]?.done).length;
   if (incomplete >= 3) out.push(`${incomplete} journées non complètes cette semaine : le bilan est à moitié aveugle. Saisis tout, même le Coca zéro.`);
   if (avgP && avgP < pt - 10) out.push(`Protéines à ${fmt(avgP)} g par jour au lieu de ${fmt(pt)}. C’est elles qui protègent ton muscle pendant la sèche : monte-les.`);
   if (avgK && avgK > avgT + 100) out.push(`Tu manges ${fmt(avgK - avgT)} kcal de plus que ta cible chaque jour en moyenne. Sur la semaine, c’est ${fmt((avgK - avgT) * 7)} kcal : la bouée reste.`);
@@ -932,7 +993,7 @@ function renderBilan() {
   const end = St.today();
   const week = Array.from({ length: 7 }, (_, i) => St.addDays(end, -6 + i));
   // Journées comptées : celles saisies, sauf aujourd'hui tant qu'il n'est pas marqué complet.
-  const logged = week.filter((d) => dayTotals(d).kcal > 0 && (d !== end || S.days[d]?.done));
+  const logged = week.filter((d) => !paused(d) && dayTotals(d).kcal > 0 && (d !== end || S.days[d]?.done));
   const avgK = logged.length ? logged.reduce((s, d) => s + dayTotals(d).kcal, 0) / logged.length : 0;
   const avgP = logged.length ? logged.reduce((s, d) => s + dayTotals(d).p, 0) / logged.length : 0;
   const avgT = logged.length ? logged.reduce((s, d) => s + targetsFor(d).kcal, 0) / logged.length : 0;
@@ -963,7 +1024,7 @@ function renderBilan() {
       <p>Sur ${a.complete.length} journées complètes, tu as mangé en moyenne ${fmt(a.est.avgIntake)} kcal et ton poids a bougé de ${a.est.kgPerWeek > 0 ? '+' : ''}${fmt(a.est.kgPerWeek, 2)} kg par semaine${a.est.excluded ? ` (${a.est.excluded} pesée${a.est.excluded > 1 ? 's' : ''} d’après un écart mise${a.est.excluded > 1 ? 's' : ''} de côté)` : ''}${a.est.fallback ? ' (peu de pesées hors écart : toutes comptées, avec un calcul qui amortit les pics)' : ''}. Ta vraie dépense est donc d’environ ${fmt(a.prop.tdee)} kcal.</p>
       <p><b>Je propose ${a.prop.change > 0 ? '+' : ''}${fmt(a.prop.change)} kcal par jour</b> sur ta cible. Rien ne change sans ton accord.</p>
       <div class="actions"><button class="btn-primaire" data-action="adj" data-ok="1" data-change="${a.prop.change}">Accepter</button><button data-action="adj" data-ok="0" data-change="${a.prop.change}">Refuser</button></div></section>`
-    : `<section class="card"><h3>Recalage de la cible</h3><p class="small muted">${a.wait ? `Recalage en pause jusqu’${dateWith(a.wait, 'au') === 'demain' ? 'à demain' : esc(dateWith(a.wait, 'au'))} : ${a.phaseWait ? 'la phase vient de changer, les 28 derniers jours ne suivaient pas la même cible.' : 'on attend que l’eau de ton dernier écart reparte avant de lire la balance.'}` : a.est ? `Ta cible colle à tes résultats : aucun ajustement proposé cette semaine.${a.est.excluded ? ` ${a.est.excluded} pesée${a.est.excluded > 1 ? 's' : ''} d’après un écart mise${a.est.excluded > 1 ? 's' : ''} de côté.` : ''}` : `Il faut 14 journées complètes et au moins 4 pesées sur 4 semaines. Pour l’instant : ${a.complete.length} journées, ${a.weights.length} pesées.`}${a.est?.fallback ? ' Peu de pesées hors écart : toutes comptées, avec un calcul qui amortit les pics.' : ''}${S.profile.ajustement ? ` Ajustement en cours : ${S.profile.ajustement > 0 ? '+' : ''}${fmt(S.profile.ajustement)} kcal.` : ''}</p></section>`}
+    : `<section class="card"><h3>Recalage de la cible</h3><p class="small muted">${a.wait ? `Recalage en pause jusqu’${dateWith(a.wait, 'au') === 'demain' ? 'à demain' : esc(dateWith(a.wait, 'au'))} : ${a.pauseWait ? 'Forge est en pause.' : a.phaseWait ? 'la phase vient de changer, les 28 derniers jours ne suivaient pas la même cible.' : 'on attend que l’eau de ton dernier écart reparte avant de lire la balance.'}` : a.est ? `Ta cible colle à tes résultats : aucun ajustement proposé cette semaine.${a.est.excluded ? ` ${a.est.excluded} pesée${a.est.excluded > 1 ? 's' : ''} d’après un écart mise${a.est.excluded > 1 ? 's' : ''} de côté.` : ''}` : `Il faut 14 journées complètes et au moins 4 pesées sur 4 semaines. Pour l’instant : ${a.complete.length} journées, ${a.weights.length} pesées.`}${a.est?.fallback ? ' Peu de pesées hors écart : toutes comptées, avec un calcul qui amortit les pics.' : ''}${S.profile.ajustement ? ` Ajustement en cours : ${S.profile.ajustement > 0 ? '+' : ''}${fmt(S.profile.ajustement)} kcal.` : ''}</p></section>`}
   <section class="card"><h3>Repas libre</h3><p class="legende">Un par semaine, prévu jusqu’à 7 jours avant. Par défaut, l’excédent est lissé sur les jours d’avant, jamais sur les protéines.</p>
     ${upcoming.map((c) => `<div class="row between" style="margin-top:8px"><span>${esc(dateLabel(c.date))} · ${esc(c.meal)} · ~${fmt(c.kcal)} kcal</span><button class="btn-lien" data-action="del-cheat" data-date="${esc(c.date)}">Annuler</button></div>
       <p class="small muted">−${fmt(c.perDay)} kcal par jour sur ${c.days} jour${c.days > 1 ? 's' : ''} avant${c.after ? ` et ${c.after} jour${c.after > 1 ? 's' : ''} après` : ''}${c.uncovered ? ` · ${fmt(c.uncovered)} kcal non compensés` : ''}.</p>`).join('')}
@@ -997,6 +1058,7 @@ function renderReglages() {
   const field = (k, label, mode = 'decimal') => `<div><label for="p-${k}">${label}</label><input id="p-${k}" inputmode="${mode}" data-prof="${k}" value="${p[k]}"></div>`;
   app.innerHTML = `
   <div class="head"><div><p class="legende">Profil, sauvegarde, rappels</p><h1>Réglages</h1></div></div>
+  ${pauseReglages()}
   <section class="card"><h3>Profil</h3>
     <div class="grille3" style="margin-top:10px">${field('age', 'Âge', 'numeric')}${field('taille', 'Taille (cm)', 'numeric')}${field('poids', 'Poids (kg)')}</div>
     <div class="grille3" style="margin-top:10px">${field('coefActivite', 'Coef. activité')}${field('deficit', 'Déficit sèche (kcal)', 'numeric')}${field('proteinesParKg', 'Protéines g/kg')}</div>
@@ -1484,6 +1546,39 @@ const actions = {
     persist(); render(); toast(`${E.PHASES[type]} à partir ${dateWith(debut, 'du', true)}.`);
   },
   'del-phase': (el) => { S.profile.phases = (S.profile.phases || []).filter((x) => x.debut !== el.dataset.debut); persist(); render(); },
+  'pause-start': () => {
+    const debut = document.getElementById('pa-debut').value, fin = document.getElementById('pa-fin').value;
+    if (!debut || !fin || fin < debut || fin < St.today()) { toast('Dates de pause invalides.'); return; }
+    if (ord(fin) - ord(debut) > 60) { toast('60 jours de pause au maximum.'); return; }
+    S.pause = { debut, fin, reset: document.getElementById('pa-reset').checked };
+    persist(); render(); syncRappels();
+    toast(debut > St.today() ? 'Pause programmée.' : 'Forge est en pause. Profite !');
+  },
+  'pause-stop': () => {
+    const hier = St.addDays(St.today(), -1);
+    if (S.pause.debut > hier) S.pause = null; // pas encore commencée, ou commencée aujourd'hui : simple annulation
+    else S.pause.fin = hier;
+    persist(); render(); syncRappels(); toast(S.pause ? 'C’est reparti.' : 'Pause annulée.');
+  },
+  'depart': async (el) => {
+    const d = departPret(); if (!d) return;
+    el.disabled = true;
+    const json = St.exportJson(S);
+    // Archive durable dans Documents/Forge ; hors appli Android ou en cas d'échec, la copie du téléphone suffit.
+    const ok = await Montre.autoBackup(`forge-avant-depart-${d}.json`, json).catch(() => null);
+    if (!departPret()) return;
+    if (replaceState(St.freshStart(S, d), DEPART_KEY, json)) toast(ok ? 'Nouveau départ ! Ancien carnet archivé dans Documents/Forge.' : 'Nouveau départ ! Ancien carnet archivé dans Forge.');
+    else el.disabled = false;
+  },
+  'depart-non': () => { S.pause.reset = false; persist(); render(); toast('Tes données sont gardées.'); },
+  'depart-annuler': () => {
+    let old;
+    try { old = St.importJson(localStorage.getItem(DEPART_KEY)); } catch { toast('Archive illisible : importe la copie de Documents/Forge.'); return; }
+    const lost = lostDays(old);
+    if (!confirm(`Reprendre l’ancien carnet ?${lost ? `\n⚠ ${plural(lost, 'jour')} saisi${lost > 1 ? 's' : ''} depuis le nouveau départ ne s’y trouve${lost > 1 ? 'nt' : ''} pas.` : ''}\nLe carnet actuel est gardé en copie sur le téléphone.`)) return;
+    if (old.pause) old.pause.reset = false;
+    if (replaceState(old, 'carnet.v1.avant-import')) toast('Ancien carnet repris.');
+  },
   'fin-seche': () => {
     const t = St.today();
     S.profile.phases = [...(S.profile.phases || []).filter((x) => x.debut < t), { debut: t, type: 'maintien' }, { debut: St.addDays(t, 14), type: 'surplus' }];

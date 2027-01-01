@@ -25,6 +25,7 @@ export const DEFAULT_RAPPELS = {
 
 // Un rappel par repas libre prévu (7 au plus), ids 201 à 207.
 const LIBRE_IDS = [201, 202, 203, 204, 205, 206, 207];
+const REPRISE_ID = 301;
 const kcalFr = (n) => Math.round(n).toLocaleString('fr-FR');
 function rappelsLibres(setting, cheats, now) {
   if (!setting?.on) return [];
@@ -42,7 +43,13 @@ function rappelsLibres(setting, cheats, now) {
 }
 
 // Liste des notifications à programmer pour ces réglages (fonction pure, testée).
-export function planRappels(settings, { cheats = [], now = new Date() } = {}) {
+// Pendant une pause : silence, sauf une notification le matin de la reprise.
+export function planRappels(settings, { cheats = [], now = new Date(), pause = null } = {}) {
+  const jour = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  if (pause && jour >= pause.debut && jour <= pause.fin) {
+    const at = new Date(`${pause.fin}T07:00:00`); at.setDate(at.getDate() + 1);
+    return [{ id: REPRISE_ID, title: 'Forge · c’est reparti', body: pause.reset ? 'La pause est finie. Ouvre Forge pour lancer ton nouveau départ.' : 'La pause est finie. Ouvre Forge pour reprendre.', schedule: { at, allowWhileIdle: true } }];
+  }
   return [...RAPPELS.filter((r) => !r.unique && settings[r.key]?.on).map((r) => {
     const [hour, minute] = String(settings[r.key].heure || '00:00').split(':').map(Number);
     const on = { hour, minute };
@@ -52,13 +59,13 @@ export function planRappels(settings, { cheats = [], now = new Date() } = {}) {
 }
 
 // Remplace les rappels programmés par ceux des réglages. Renvoie 'ok', 'refus' ou 'absent'.
-export async function programmer(settings, { demander = false, cheats = [] } = {}) {
+export async function programmer(settings, { demander = false, cheats = [], pause = null } = {}) {
   if (!Notif) return 'absent';
   let perm = await Notif.checkPermissions();
   if (perm.display !== 'granted' && demander) perm = await Notif.requestPermissions();
   if (perm.display !== 'granted') return 'refus';
-  await Notif.cancel({ notifications: [...RAPPELS.filter((r) => !r.unique).map((r) => ({ id: r.id })), ...LIBRE_IDS.map((id) => ({ id }))] });
-  const notifications = planRappels(settings, { cheats });
+  await Notif.cancel({ notifications: [...RAPPELS.filter((r) => !r.unique).map((r) => ({ id: r.id })), ...LIBRE_IDS.map((id) => ({ id })), { id: REPRISE_ID }] });
+  const notifications = planRappels(settings, { cheats, pause });
   if (notifications.length) await Notif.schedule({ notifications });
   return 'ok';
 }

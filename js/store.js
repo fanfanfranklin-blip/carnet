@@ -67,6 +67,8 @@ const empty = () => ({
   reprises: [],     // { date, extra, perDay, days } : dépassement rattrapé les jours suivants
   cheats: [],        // { date, kcal, note }
   adjustments: [],   // { date, change, accepted }
+  pause: null,       // { debut, fin, reset } : reset = proposer un nouveau départ au lendemain de la fin
+  depart: null,      // date du dernier nouveau départ : rien d'antérieur n'est relu dans Health Connect
   lastBackup: null,
   lastAutoBackup: null,     // copie automatique du jour dans Documents/Forge (appli Android)
   lastAutoBackupTry: null,
@@ -98,6 +100,9 @@ function normalize(data) {
   const state = { ...base, ...data, profile: { ...base.profile, ...data.profile } };
   for (const k of ARRAYS) if (!Array.isArray(state[k])) state[k] = base[k];
   state.days = data.days || {};
+  const jour = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  if (!isObj(state.pause) || !jour(state.pause.debut) || !jour(state.pause.fin)) state.pause = null;
+  if (!jour(state.depart)) state.depart = null;
   state.shopping = { ...base.shopping, ...(data.shopping || {}) };
   state.rappels = Object.fromEntries(Object.entries(base.rappels).map(([k, v]) => {
     const c = isObj(data.rappels?.[k]) ? data.rappels[k] : {};
@@ -180,6 +185,17 @@ export function importJson(text) {
   const state = normalize(data);
   delete state.restoreOffer;
   return state;
+}
+
+// Nouveau départ : journées, pesées, mensurations et bilans d'avant « depart » retirés.
+// Profil, phases, repas types, aliments, recettes et réglages restent. Ne touche pas à l'état reçu.
+export function freshStart(state, depart) {
+  const next = structuredClone(state);
+  next.days = Object.fromEntries(Object.entries(next.days).filter(([d]) => d >= depart));
+  for (const k of ['weights', 'waist', 'reprises', 'cheats', 'adjustments']) next[k] = next[k].filter((x) => x.date >= depart);
+  next.startDate = depart; next.depart = depart;
+  if (next.pause) next.pause.reset = false; // la pause reste connue : l'eau des fêtes ne compte pas comme du gras
+  return next;
 }
 
 export function today() {
